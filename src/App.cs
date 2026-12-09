@@ -141,6 +141,14 @@ namespace VTZStart
                 Notify("VTZ Start ativo", "A tecla Windows agora abre o VTZ Start. O menu nativo continua disponível pela bandeja. Emergência: Ctrl+Alt+Shift+F12.");
             }
             if (openStudio) OpenStudio("Geral");
+
+            // One-time question: administrator mode closes the last gap (Win over elevated windows).
+            if (!Safe && !Cfg.General.Elevated && !Cfg.General.ElevatedAsked)
+            {
+                var ask = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.5) };
+                ask.Tick += delegate { ask.Stop(); AskElevatedOnce(); };
+                ask.Start();
+            }
         }
 
         void OnAppsChanged()
@@ -361,6 +369,25 @@ namespace VTZStart
                 if (Elevation.IsElevated) { Guard.RequestStop(); Elevation.RelaunchAfterExit(false); Exit(); }
             }
             return true;
+        }
+
+        void AskElevatedOnce()
+        {
+            Cfg.General.ElevatedAsked = true;
+            SaveNow();
+            // invisible topmost owner so the question is never hidden behind other windows
+            var owner = new Window { Width = 0, Height = 0, WindowStyle = WindowStyle.None, ShowInTaskbar = false, Topmost = true, AllowsTransparency = true, Opacity = 0, ShowActivated = true, Left = -10000, Top = -10000 };
+            owner.Show(); owner.Activate();
+            var r = MessageBox.Show(owner,
+                "Ativar o modo administrador do VTZ Start?\n\n" +
+                "O Windows não entrega as teclas digitadas sobre janelas de administrador (Gerenciador de Tarefas, instaladores, Prompt como administrador) a programas comuns. Nelas, a tecla Windows ainda abriria o menu nativo.\n\n" +
+                "Com o modo administrador, o VTZ Start passa a iniciar com privilégios elevados por uma tarefa agendada, e a tecla Windows nunca abre o menu nativo. O Windows pede uma confirmação (UAC) só agora. Os apps abertos pelo menu continuam rodando como usuário normal.\n\n" +
+                "Você pode mudar isso depois em VTZ Studio → Geral.",
+                "VTZ Start", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.Yes);
+            owner.Close();
+            if (r != MessageBoxResult.Yes) { Log.Info("Modo administrador recusado na primeira execução."); return; }
+            if (!SetElevated(true))
+                Notify("Modo administrador não ativado", "A confirmação do Windows foi cancelada. Ative depois em VTZ Studio → Geral.");
         }
 
         void Restart(string args)

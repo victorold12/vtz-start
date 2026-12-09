@@ -42,7 +42,7 @@ Se o `build.bat` ou o gerador do `.msi` mostrarem erro, copie as linhas exibidas
 - Win+E, Win+D, Win+R, Win+L, Win+Tab e as demais combinações continuam nativas.
 - **Guardião:** se o VTZ Start travar, ele é reaberto em cerca de 1 s.
 - **Re-hook a cada 20 s:** se o Windows ou outro programa derrubar o hook de teclado, ele volta sozinho.
-- **Janelas de administrador** (Gerenciador de Tarefas, instaladores): o Windows não entrega as teclas digitadas nelas a programas comuns. Para bloquear o menu nativo também nelas, ative VTZ Studio → Geral → **"Ativar modo administrador"**. É uma confirmação do UAC, uma única vez.
+- **Janelas de administrador** (Gerenciador de Tarefas, instaladores): o Windows não entrega as teclas digitadas nelas a programas comuns. Na **primeira execução**, o VTZ Start pergunta se deve ativar o **modo administrador**, que fecha essa brecha com uma confirmação do UAC, uma única vez. Se recusar, dá para ativar depois em VTZ Studio → Geral.
 
 ## 4. Uso
 - **Comece a digitar** para pesquisar apps, configurações, pastas e arquivos recentes. Enter abre o resultado; Esc limpa ou fecha.

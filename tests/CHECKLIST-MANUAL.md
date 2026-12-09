@@ -9,6 +9,8 @@ Marque ✅/❌ e anote o que falhar. Itens com ⚠ são os de maior risco (não 
 ## Instalador .msi
 - [ ] `gerar-instalador.bat` termina com `[OK] ...msi` ⚠
 - [ ] Instalar: UAC uma vez, atalhos no menu, VTZ Start abre no fim ⚠
+- [ ] Primeira execução: aparece a pergunta do modo administrador → Sim → UAC → o VTZ Start reabre elevado (Studio → Diagnóstico: "Executando como administrador: sim") ⚠
+- [ ] Com o Gerenciador de Tarefas em foco, a tecla Win abre o VTZ Start (não o nativo) ⚠
 - [ ] Reiniciar o PC: VTZ Start inicia sozinho
 - [ ] Desinstalar (Configurações → Aplicativos): processo encerrado, arquivos e atalhos removidos ⚠
 

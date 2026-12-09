@@ -349,6 +349,7 @@ namespace VTZStart
         public bool BlockNative = true, BlockCtrlEsc = false; // Win never opens the native menu; Ctrl+Esc stays native
         public bool Guard = true;                            // restart automatically after a crash
         public bool Elevated = false;                        // run elevated via a scheduled task (also blocks Win over admin windows)
+        public bool ElevatedAsked = false;                   // the one-time first-run question was already shown
         public string PerfMode = "balanced"; // performance, balanced, quality
         public int GifMaxSize = 640;
         public bool FirstRunDone = false;
