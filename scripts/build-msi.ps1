@@ -26,13 +26,28 @@ $Guids = @{
 
 # ---------------------------------------------------------------- COM helpers
 $installer = New-Object -ComObject WindowsInstaller.Installer
-function Call($o, [string]$m, $a) { return $o.GetType().InvokeMember($m, [Reflection.BindingFlags]::InvokeMethod, $null, $o, $a) }
-function GetP($o, [string]$p, $a) { return $o.GetType().InvokeMember($p, [Reflection.BindingFlags]::GetProperty, $null, $o, $a) }
-function SetP($o, [string]$p, $a) { [void]$o.GetType().InvokeMember($p, [Reflection.BindingFlags]::SetProperty, $null, $o, $a) }
+# PowerShell wraps values that come from cmdlets (Join-Path, Get-Item...) and from functions in a PSObject.
+# COM (IDispatch) does not understand that wrapper and fails with DISP_E_TYPEMISMATCH, so every object and
+# every argument is unwrapped to the real .NET value before the call.
+function Raw($x) { if ($null -eq $x) { return $null }; return $x.PSObject.BaseObject }
+function ToArgs($a) {
+  if ($null -eq $a) { return $null }
+  $list = @($a)
+  $r = New-Object 'object[]' $list.Count
+  for ($i = 0; $i -lt $list.Count; $i++) { $r[$i] = Raw $list[$i] }
+  return ,$r
+}
+$script:step = 'inicio'
+function Call($o, [string]$m, $a) { $o = Raw $o; return $o.GetType().InvokeMember($m, [Reflection.BindingFlags]::InvokeMethod, $null, $o, (ToArgs $a)) }
+function GetP($o, [string]$p, $a) { $o = Raw $o; return $o.GetType().InvokeMember($p, [Reflection.BindingFlags]::GetProperty, $null, $o, (ToArgs $a)) }
+function SetP($o, [string]$p, $a) { $o = Raw $o; [void]$o.GetType().InvokeMember($p, [Reflection.BindingFlags]::SetProperty, $null, $o, (ToArgs $a)) }
+trap { Write-Host ""; Write-Host ("  Etapa que falhou: " + $script:step) -ForegroundColor Red; break }
 
-$db = Call $installer 'OpenDatabase' @($msiPath, 3)   # msiOpenDatabaseModeCreate
+$script:step = 'criar o banco do MSI em ' + $msiPath
+$db = Call $installer 'OpenDatabase' @([string]$msiPath, [int]3)   # msiOpenDatabaseModeCreate
 
 function Sql([string]$q, $rec) {
+  $script:step = 'SQL: ' + $q
   $v = Call $db 'OpenView' @($q)
   if ($null -ne $rec) { [void](Call $v 'Execute' @($rec)) } else { [void](Call $v 'Execute' $null) }
   [void](Call $v 'Close' $null)
@@ -55,11 +70,12 @@ $cols = @{
 function Ins([string]$table, [object[]]$vals) {
   $c = $cols[$table]
   if ($c.Count -ne $vals.Count) { throw "Tabela $table espera $($c.Count) valores, recebeu $($vals.Count)" }
-  $rec = Call $installer 'CreateRecord' @($vals.Count)
+  $script:step = 'inserir em ' + $table + ': ' + (($vals | ForEach-Object { if ($null -eq $_) { 'null' } else { [string]$_ } }) -join ' | ')
+  $rec = Call $installer 'CreateRecord' @([int]$vals.Count)
   for ($i = 0; $i -lt $vals.Count; $i++) {
-    $v = $vals[$i]
+    $v = Raw $vals[$i]
     if ($null -eq $v) { continue }
-    if ($v -is [int]) { SetP $rec 'IntegerData' @(($i + 1), $v) } else { SetP $rec 'StringData' @(($i + 1), [string]$v) }
+    if ($v -is [int] -or $v -is [long] -or $v -is [int16]) { SetP $rec 'IntegerData' @([int]($i + 1), [int]$v) } else { SetP $rec 'StringData' @([int]($i + 1), [string]$v) }
   }
   $marks = (1..$vals.Count | ForEach-Object { '?' }) -join ', '
   $names = ($c | ForEach-Object { '`' + $_ + '`' }) -join ', '
@@ -67,9 +83,10 @@ function Ins([string]$table, [object[]]$vals) {
 }
 
 function InsStream([string]$table, [string]$name, [string]$file) {
+  $script:step = 'gravar arquivo binario ' + $name + ' em ' + $table
   $rec = Call $installer 'CreateRecord' @(2)
-  SetP $rec 'StringData' @(1, $name)
-  [void](Call $rec 'SetStream' @(2, $file))
+  SetP $rec 'StringData' @([int]1, [string]$name)
+  [void](Call $rec 'SetStream' @([int]2, [string]$file))
   Sql ("INSERT INTO ``" + $table + "`` (``Name``, ``Data``) VALUES (?, ?)") $rec
 }
 
@@ -203,11 +220,13 @@ foreach ($a in $ui) { Ins 'InstallUISequence' @($a[0], $a[1], [int]$a[2]) }
 InsStream 'Icon' 'vtz.ico' (Join-Path $dist 'assets\vtz.ico')
 
 $ddf = Join-Path $work 'vtz.ddf'
-$lines = @('.OPTION EXPLICIT', '.Set CabinetNameTemplate=vtz.cab', ('.Set DiskDirectoryTemplate=' + $work), '.Set Cabinet=on', '.Set Compress=on',
+# Paths in .Set directives are relative to the working folder: user folders with spaces ("Victor Hugo") stay out of them.
+$lines = @('.OPTION EXPLICIT', '.Set CabinetNameTemplate=vtz.cab', '.Set DiskDirectoryTemplate=.', '.Set Cabinet=on', '.Set Compress=on',
   '.Set CompressionType=MSZIP', '.Set MaxDiskSize=0', '.Set CabinetFileCountThreshold=0', '.Set FolderFileCountThreshold=0',
-  '.Set FolderSizeThreshold=0', '.Set MaxCabinetSize=0', '.Set UniqueFiles=on', ('.Set RptFileName=' + (Join-Path $work 'r.rpt')), ('.Set InfFileName=' + (Join-Path $work 'r.inf')))
+  '.Set FolderSizeThreshold=0', '.Set MaxCabinetSize=0', '.Set UniqueFiles=on', '.Set RptFileName=r.rpt', '.Set InfFileName=r.inf')
 foreach ($f in $files) { $lines += ('"' + $f.Path + '" ' + $f.Key) }
 [IO.File]::WriteAllLines($ddf, $lines, [Text.Encoding]::Default)
+$script:step = 'compactar os arquivos (makecab)'
 $mk = Start-Process -FilePath "$env:WINDIR\System32\makecab.exe" -ArgumentList @('/F', "`"$ddf`"") -WorkingDirectory $work -NoNewWindow -Wait -PassThru
 $cab = Join-Path $work 'vtz.cab'
 if ($mk.ExitCode -ne 0 -or -not (Test-Path $cab)) { throw "makecab falhou (codigo $($mk.ExitCode))." }
@@ -216,21 +235,22 @@ Ins 'Media' @(1, $seq, $null, '#vtz.cab', $null, $null)
 InsStream '_Streams' 'vtz.cab' $cab
 
 # ---------------------------------------------------------------- summary information
-$si = GetP $db 'SummaryInformation' @(20)
-SetP $si 'Property' @(1, 1252)
-SetP $si 'Property' @(2, 'Installation Database')
-SetP $si 'Property' @(3, 'VTZ Start')
-SetP $si 'Property' @(4, 'VTZ')
-SetP $si 'Property' @(5, 'Installer, Start Menu')
-SetP $si 'Property' @(6, ('VTZ Start ' + $Version))
-SetP $si 'Property' @(7, 'x64;1033')
-SetP $si 'Property' @(9, $PackageCode)
-SetP $si 'Property' @(14, 200)
-SetP $si 'Property' @(15, 2)
-SetP $si 'Property' @(18, 'VTZ build-msi.ps1')
-SetP $si 'Property' @(19, 2)
+$script:step = 'informacoes de resumo do pacote'
+$si = GetP $db 'SummaryInformation' @([int]20)
+SetP $si 'Property' @([int]2, [string]'Installation Database')
+SetP $si 'Property' @([int]3, [string]'VTZ Start')
+SetP $si 'Property' @([int]4, [string]'VTZ')
+SetP $si 'Property' @([int]5, [string]'Installer, Start Menu')
+SetP $si 'Property' @([int]6, [string]('VTZ Start ' + $Version))
+SetP $si 'Property' @([int]7, [string]'x64;1033')
+SetP $si 'Property' @([int]9, [string]$PackageCode)
+SetP $si 'Property' @([int]14, [int]200)
+SetP $si 'Property' @([int]15, [int]2)
+SetP $si 'Property' @([int]18, [string]'VTZ build-msi.ps1')
+SetP $si 'Property' @([int]19, [int]2)
 [void](Call $si 'Persist' $null)
 
+$script:step = 'salvar o MSI'
 [void](Call $db 'Commit' $null)
 [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($db)
 [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($installer)
