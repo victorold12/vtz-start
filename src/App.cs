@@ -1,0 +1,349 @@
+// VTZ Start - entry point, single instance, tray icon, safe mode, autostart and the controller that ties it together.
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Windows;
+using System.Windows.Threading;
+using Microsoft.Win32;
+using WF = System.Windows.Forms;
+
+namespace VTZStart
+{
+    internal static class App
+    {
+        public const string Version = "1.0";
+
+        [STAThread]
+        static int Main(string[] args)
+        {
+            Paths.Init();
+            bool safe = args.Contains("--safe"), studio = args.Contains("--studio");
+            if (args.Contains("--selftest")) return SelfTest.Run();
+
+            bool created;
+            using (var mutex = new Mutex(true, "Local\\VTZStart.Singleton", out created))
+            {
+                if (!created)
+                {
+                    // Already running: forward the request to the running instance and leave.
+                    string sig = args.Contains("--exit") ? "Exit" : studio ? "Studio" : "Toggle";
+                    try { EventWaitHandle.OpenExisting("Local\\VTZStart." + sig).Set(); } catch { }
+                    return 0;
+                }
+                if (args.Contains("--exit")) return 0;
+
+                // Crash-loop guard: two unclean exits in a row start the app in safe mode.
+                string flag = Path.Combine(Paths.Data, "running.flag");
+                int crashes = 0;
+                try { if (File.Exists(flag)) int.TryParse(File.ReadAllText(flag), out crashes); crashes = File.Exists(flag) ? crashes + 1 : 0; } catch { }
+                if (crashes >= 2) { safe = true; Log.Info("Modo seguro automático após " + crashes + " encerramentos inesperados"); }
+                try { File.WriteAllText(flag, crashes.ToString()); } catch { }
+
+                var application = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+                int errors = 0;
+                application.DispatcherUnhandledException += (s, e) =>
+                {
+                    Log.Error("Erro não tratado na interface", e.Exception);
+                    e.Handled = ++errors < 50; // keep running; a flood of errors ends the process (hooks die with it)
+                };
+                AppDomain.CurrentDomain.UnhandledException += (s, e) => Log.Error("Erro fatal", e.ExceptionObject as Exception);
+                Log.Info("VTZ Start " + Version + " iniciado. Windows " + Environment.OSVersion.Version + (safe ? " [modo seguro]" : "") + (Paths.Portable ? " [portátil]" : ""));
+                var c = new Controller(application, safe);
+                application.Startup += delegate { c.Start(studio); };
+                application.Run();
+                try { File.Delete(flag); } catch { }
+                Log.Info("Encerrado normalmente.");
+            }
+            return 0;
+        }
+    }
+
+    internal class Controller
+    {
+        public VtzConfig Cfg;
+        public readonly bool Safe;
+        public bool Exiting;
+        public readonly MediaCtl Media = new MediaCtl();
+        readonly Application application;
+        MenuWindow menu;
+        StudioWindow studio;
+        InputHooks hooks;
+        WF.NotifyIcon tray;
+        WF.ToolStripMenuItem pauseItem;
+        DispatcherTimer saveTimer;
+        Dispatcher ui;
+
+        public Controller(Application a, bool safe) { application = a; Safe = safe; }
+
+        public void Start(bool openStudio)
+        {
+            ui = Dispatcher.CurrentDispatcher;
+            Cfg = ConfigStore.Load();
+            if (Safe)
+            {
+                // Safe mode: no hooks (the native Start menu keeps working), no user media, no effects.
+                var t = BuiltInThemes.Get("Midnight Black");
+                t.Profile.Name = Cfg.Theme.Profile.Name; t.Profile.Subtitle = "Modo seguro";
+                Cfg.Theme = t;
+            }
+            FontManager.Reload();
+            IconService.Init(ui);
+            AppCatalog.Changed += () => ui.BeginInvoke(new Action(OnAppsChanged));
+            AppCatalog.Init();
+            Launcher.Launched += id => ui.BeginInvoke(new Action(delegate { TrackLaunch(id); }));
+
+            saveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(600) };
+            saveTimer.Tick += delegate { saveTimer.Stop(); SaveNow(); };
+
+            menu = new MenuWindow(this);
+            menu.Rebuild();
+            menu.WarmUp();
+
+            hooks = new InputHooks();
+            hooks.OnToggle = () => ui.BeginInvoke(new Action(delegate { menu.Toggle(); }));
+            hooks.OnEmergency = () => ui.BeginInvoke(new Action(delegate { Log.Info("Atalho de emergência acionado"); Exit(); }));
+            ApplyHookSettings();
+            if (!Safe) hooks.Start();
+
+            SystemEvents.PowerModeChanged += (s, e) =>
+            {
+                if (e.Mode == PowerModes.Resume)
+                    ui.BeginInvoke(new Action(delegate { AudioVolume.Reset(); if (!Safe && !hooks.Paused) hooks.Start(); }));
+            };
+            SystemEvents.SessionEnding += delegate { ui.BeginInvoke(new Action(Exit)); };
+
+            BuildTray();
+            ListenForSignals();
+            ApplyAutostart();
+
+            if (ConfigStore.RecoveredFromCorruption) Notify("Configuração recuperada", "O arquivo de configuração estava danificado e foi restaurado a partir do backup.");
+            if (Safe) Notify("VTZ Start em modo seguro", "O menu Iniciar nativo está ativo. Abra o VTZ Studio pela bandeja para corrigir as configurações.");
+            else if (!Cfg.General.FirstRunDone)
+            {
+                Cfg.General.FirstRunDone = true; SaveSoon();
+                Notify("VTZ Start ativo", "Pressione a tecla Windows. Emergência: Ctrl+Alt+Shift+F12 restaura o menu nativo.");
+            }
+            if (openStudio) OpenStudio("Geral");
+        }
+
+        void OnAppsChanged()
+        {
+            if (!Cfg.User.PinnedInitialized && AppCatalog.Apps.Count > 0)
+            {
+                Cfg.User.Pinned = Search.DefaultPins();
+                Cfg.User.PinnedInitialized = true;
+                SaveSoon();
+            }
+            if (menu != null) menu.ReloadApps();
+            if (studio != null) studio.AppsChanged();
+        }
+
+        void TrackLaunch(string id)
+        {
+            int n; Cfg.User.Uses.TryGetValue(id, out n); Cfg.User.Uses[id] = n + 1;
+            Cfg.User.Recent.RemoveAll(r => r.Id == id);
+            Cfg.User.Recent.Insert(0, new RecentItem { Id = id, Ticks = DateTime.Now.Ticks });
+            if (Cfg.User.Recent.Count > 30) Cfg.User.Recent.RemoveRange(30, Cfg.User.Recent.Count - 30);
+            if (Cfg.User.Uses.Count > 400) Cfg.User.Uses.Remove(Cfg.User.Uses.OrderBy(kv => kv.Value).First().Key);
+            SaveSoon();
+        }
+
+        public void SaveSoon() { saveTimer.Stop(); saveTimer.Start(); }
+
+        public void SaveNow()
+        {
+            if (Safe) return; // never persist the temporary safe-mode theme
+            try { ConfigStore.Save(Cfg); } catch (Exception ex) { Log.Error("Falha ao salvar configuração", ex); }
+        }
+
+        /// <summary>Studio "Salvar": replaces the live configuration.</summary>
+        public void Apply(VtzConfig next)
+        {
+            Cfg = Sanitizer.Fix(Json.Clone(next));
+            ApplyHookSettings();
+            ApplyAutostart();
+            menu.Rebuild();
+            SaveNow();
+        }
+
+        public void ApplyTheme(string name)
+        {
+            var e = ThemeStore.All().FirstOrDefault(x => x.Name == name);
+            if (e == null) return;
+            Cfg.Theme = Merge(Cfg, e.Data);
+            menu.HideMenu(true);
+            menu.Rebuild();
+            SaveNow();
+        }
+
+        /// <summary>Applying a theme keeps who you are (name, subtitle, photo) unless "Manter identidade" is off.</summary>
+        public static ThemeData Merge(VtzConfig cfg, ThemeData theme)
+        {
+            var t = Json.Clone(theme);
+            if (cfg.General.KeepIdentity)
+            {
+                var me = cfg.Theme.Profile;
+                t.Profile.Name = me.Name;
+                if (!string.IsNullOrEmpty(me.AvatarPath)) t.Profile.AvatarPath = me.AvatarPath;
+                bool builtInSubtitle = BuiltInThemes.Names.Any(n => BuiltInThemes.Get(n).Profile.Subtitle == t.Profile.Subtitle);
+                if (builtInSubtitle && !BuiltInThemes.Names.Any(n => BuiltInThemes.Get(n).Profile.Subtitle == me.Subtitle)) t.Profile.Subtitle = me.Subtitle;
+            }
+            return Sanitizer.Fix(t);
+        }
+
+        void ApplyHookSettings()
+        {
+            if (hooks == null) return;
+            var g = Cfg.General;
+            hooks.WinKey = g.WinKey; hooks.StartButton = g.StartButton; hooks.AltHotkey = g.AltHotkey; hooks.GamingPassthrough = g.GamingPassthrough;
+        }
+
+        public bool HooksInstalled { get { return hooks != null && hooks.Installed && !hooks.Paused; } }
+
+        public void SetPaused(bool paused)
+        {
+            if (hooks == null || Safe) return;
+            hooks.Paused = paused;
+            if (pauseItem != null) pauseItem.Checked = paused;
+            tray.Text = paused ? "VTZ Start (pausado: menu nativo ativo)" : "VTZ Start";
+            if (paused) menu.HideMenu(true);
+        }
+
+        public void Power(string action)
+        {
+            menu.HideMenu(true);
+            if (Cfg.General.ConfirmPower && (action == "shutdown" || action == "restart" || action == "logoff"))
+            {
+                if (MessageBox.Show(Launcher.PowerLabel(action) + " agora?", "VTZ Start", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+            }
+            if (action == "shutdown" || action == "restart" || action == "logoff") SaveNow();
+            Launcher.Power(action);
+        }
+
+        public void OpenStudio(string category)
+        {
+            menu.HideMenu(true);
+            if (studio == null)
+            {
+                studio = new StudioWindow(this, category);
+                studio.Closed += delegate { studio = null; IconService.ClearMemory(); GC.Collect(); };
+                studio.Show();
+            }
+            else
+            {
+                if (studio.WindowState == WindowState.Minimized) studio.WindowState = WindowState.Normal;
+                studio.Activate();
+                studio.Select(category);
+            }
+        }
+
+        /// <summary>Opens the real menu with an unsaved configuration (studio "Testar").</summary>
+        public void Preview(VtzConfig temp)
+        {
+            var keep = Cfg;
+            Cfg = Sanitizer.Fix(Json.Clone(temp));
+            menu.Rebuild();
+            menu.ShowMenu();
+            Cfg = keep;
+            // the window keeps the preview until it closes; then the saved look is rebuilt
+            menu.IsVisibleChanged -= Restore;
+            menu.IsVisibleChanged += Restore;
+        }
+
+        void Restore(object s, DependencyPropertyChangedEventArgs e)
+        {
+            if (menu.IsVisible) return;
+            menu.IsVisibleChanged -= Restore;
+            menu.Rebuild();
+        }
+
+        public void ToggleMenu() { menu.Toggle(); }
+        public MenuWindow Menu { get { return menu; } }
+
+        // ----------------------------------------------------------- tray
+        void BuildTray()
+        {
+            tray = new WF.NotifyIcon { Text = Safe ? "VTZ Start (modo seguro)" : "VTZ Start", Visible = Cfg.General.Tray || Safe };
+            try { tray.Icon = System.Drawing.Icon.ExtractAssociatedIcon(Process.GetCurrentProcess().MainModule.FileName); } catch { tray.Icon = System.Drawing.SystemIcons.Application; }
+            var m = new WF.ContextMenuStrip();
+            m.Items.Add("Abrir menu", null, delegate { menu.ShowMenu(); });
+            m.Items.Add("VTZ Studio", null, delegate { OpenStudio("Geral"); });
+            m.Items.Add(new WF.ToolStripSeparator());
+            pauseItem = new WF.ToolStripMenuItem("Pausar (usar menu nativo)", null, delegate { SetPaused(!hooks.Paused); }) { Enabled = !Safe };
+            m.Items.Add(pauseItem);
+            m.Items.Add(Safe ? "Reiniciar em modo normal" : "Reiniciar em modo seguro", null, delegate { Restart(Safe ? "" : "--safe"); });
+            m.Items.Add(new WF.ToolStripSeparator());
+            m.Items.Add("Sair (restaura o menu nativo)", null, delegate { Exit(); });
+            tray.ContextMenuStrip = m;
+            tray.MouseClick += (s, e) => { if (e.Button == WF.MouseButtons.Left) ui.BeginInvoke(new Action(menu.Toggle)); };
+            tray.DoubleClick += delegate { OpenStudio("Geral"); };
+        }
+
+        public void SetTrayVisible(bool v) { if (tray != null) tray.Visible = v || Safe; }
+
+        void Notify(string title, string text)
+        {
+            try { if (tray != null && tray.Visible) tray.ShowBalloonTip(5000, title, text, WF.ToolTipIcon.Info); } catch { }
+        }
+
+        void ListenForSignals()
+        {
+            var toggle = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\VTZStart.Toggle");
+            var stud = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\VTZStart.Studio");
+            var exit = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\VTZStart.Exit");
+            var t = new Thread(delegate()
+            {
+                var handles = new WaitHandle[] { toggle, stud, exit };
+                while (true)
+                {
+                    int i = WaitHandle.WaitAny(handles);
+                    if (i == 0) ui.BeginInvoke(new Action(menu.Toggle));
+                    else if (i == 1) ui.BeginInvoke(new Action(delegate { OpenStudio("Geral"); }));
+                    else { ui.BeginInvoke(new Action(Exit)); return; }
+                }
+            });
+            t.IsBackground = true; t.Start();
+        }
+
+        // ----------------------------------------------------------- autostart (HKCU only, no admin)
+        const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+        void ApplyAutostart()
+        {
+            if (Safe) return;
+            try
+            {
+                using (var k = Registry.CurrentUser.OpenSubKey(RunKey, true))
+                {
+                    if (k == null) return;
+                    if (Cfg.General.Autostart) k.SetValue("VTZStart", "\"" + Process.GetCurrentProcess().MainModule.FileName + "\"");
+                    else if (k.GetValue("VTZStart") != null) k.DeleteValue("VTZStart", false);
+                }
+            }
+            catch (Exception ex) { Log.Error("Inicialização automática", ex); }
+        }
+
+        void Restart(string args)
+        {
+            try
+            {
+                Exit();
+                Process.Start(Process.GetCurrentProcess().MainModule.FileName, args);
+            }
+            catch (Exception ex) { Log.Error("Reiniciar", ex); }
+        }
+
+        public void Exit()
+        {
+            if (Exiting) return;
+            Exiting = true;
+            try { if (saveTimer != null && saveTimer.IsEnabled) SaveNow(); } catch { }
+            try { if (hooks != null) hooks.Stop(); } catch { }
+            try { if (tray != null) { tray.Visible = false; tray.Dispose(); } } catch { }
+            try { if (studio != null) studio.Close(); } catch { }
+            try { if (menu != null) menu.Close(); } catch { }
+            application.Shutdown();
+        }
+    }
+}
