@@ -6,6 +6,22 @@ Marque ✅/❌ e anote o que falhar. Itens com ⚠ são os de maior risco (não 
 - [ ] `build.bat` termina com `[OK]` ⚠
 - [ ] `scripts\autoteste.bat`: 0 falhas ⚠
 
+## Instalador .msi
+- [ ] `gerar-instalador.bat` termina com `[OK] ...msi` ⚠
+- [ ] Instalar: UAC uma vez, atalhos no menu, VTZ Start abre no fim ⚠
+- [ ] Reiniciar o PC: VTZ Start inicia sozinho
+- [ ] Desinstalar (Configurações → Aplicativos): processo encerrado, arquivos e atalhos removidos ⚠
+
+## Bloqueio do menu nativo
+- [ ] Win com o VTZ Start pausado (bandeja): nada abre ⚠
+- [ ] Win em jogo/tela cheia: nada abre e o jogo não minimiza ⚠
+- [ ] Ctrl+Esc abre o VTZ Start, não o nativo ⚠
+- [ ] Bandeja → "Abrir menu nativo do Windows" abre o nativo ⚠
+- [ ] Gerenciador de Tarefas em foco + Win: sem modo administrador abre o nativo (esperado); com modo administrador não abre ⚠
+- [ ] Modo administrador: apps abertos pelo menu NÃO ficam elevados (Gerenciador → Detalhes → coluna "Elevado") ⚠
+- [ ] Guardião: VTZ Studio → Diagnóstico → "Simular travamento" → o VTZ Start reabre em ~1 s e a tecla Windows continua sem abrir o nativo ⚠
+- [ ] Finalizar `VTZStart.exe` no Gerenciador → NÃO reabre (encerramento intencional é respeitado)
+
 ## Abertura e fechamento
 - [ ] Tecla Windows abre o VTZ Start e o menu nativo **não** aparece junto ⚠
 - [ ] Tecla Windows de novo fecha

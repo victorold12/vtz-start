@@ -302,7 +302,8 @@ namespace VTZStart
             if (e == null) return false;
             try
             {
-                Process.Start(new ProcessStartInfo("shell:AppsFolder\\" + e.Id) { UseShellExecute = true });
+                if (Elevation.IsElevated) { if (!Elevation.OpenAsUser("shell:AppsFolder\\" + e.Id)) throw new InvalidOperationException("explorer"); }
+                else Process.Start(new ProcessStartInfo("shell:AppsFolder\\" + e.Id) { UseShellExecute = true });
                 var h = Launched; if (h != null) h(e.Id);
                 return true;
             }
@@ -343,7 +344,9 @@ namespace VTZStart
             if (string.IsNullOrWhiteSpace(target)) return false;
             try
             {
-                Process.Start(new ProcessStartInfo(Environment.ExpandEnvironmentVariables(target.Trim())) { UseShellExecute = true });
+                string t = Environment.ExpandEnvironmentVariables(target.Trim());
+                if (Elevation.IsElevated) return Elevation.OpenAsUser(t);
+                Process.Start(new ProcessStartInfo(t) { UseShellExecute = true });
                 return true;
             }
             catch (Exception ex) { Log.Error("Abrir " + target, ex); return false; }

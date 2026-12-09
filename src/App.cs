@@ -3,11 +3,19 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Threading;
 using System.Windows;
 using System.Windows.Threading;
 using Microsoft.Win32;
 using WF = System.Windows.Forms;
+
+[assembly: AssemblyTitle("VTZ Start")]
+[assembly: AssemblyProduct("VTZ Start")]
+[assembly: AssemblyCompany("VTZ")]
+[assembly: AssemblyDescription("Menu Iniciar personalizável para Windows 10")]
+[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyFileVersion("1.0.0.0")]
 
 namespace VTZStart
 {
@@ -21,13 +29,17 @@ namespace VTZStart
             Paths.Init();
             bool safe = args.Contains("--safe"), studio = args.Contains("--studio");
             if (args.Contains("--selftest")) return SelfTest.Run();
+            if (args.Length >= 2 && args[0] == "--guard") { int gp; return int.TryParse(args[1], out gp) ? Guard.Run(gp) : 0; }
+            bool silent = args.Contains("--autostart") || args.Contains("--restarted");
 
             bool created;
             using (var mutex = new Mutex(true, "Local\\VTZStart.Singleton", out created))
             {
                 if (!created)
                 {
-                    // Already running: forward the request to the running instance and leave.
+                    // Already running: forward the request to the running instance and leave
+                    // (a second autostart entry or a guard restart must not pop the menu open).
+                    if (silent) return 0;
                     string sig = args.Contains("--exit") ? "Exit" : studio ? "Studio" : "Toggle";
                     try { EventWaitHandle.OpenExisting("Local\\VTZStart." + sig).Set(); } catch { }
                     return 0;
@@ -83,7 +95,7 @@ namespace VTZStart
             Cfg = ConfigStore.Load();
             if (Safe)
             {
-                // Safe mode: no hooks (the native Start menu keeps working), no user media, no effects.
+                // Safe mode: simple theme, no user media, no effects. The Windows key stays blocked.
                 var t = BuiltInThemes.Get("Midnight Black");
                 t.Profile.Name = Cfg.Theme.Profile.Name; t.Profile.Subtitle = "Modo seguro";
                 Cfg.Theme = t;
@@ -105,25 +117,28 @@ namespace VTZStart
             hooks.OnToggle = () => ui.BeginInvoke(new Action(delegate { menu.Toggle(); }));
             hooks.OnEmergency = () => ui.BeginInvoke(new Action(delegate { Log.Info("Atalho de emergência acionado"); Exit(); }));
             ApplyHookSettings();
-            if (!Safe) hooks.Start();
+            hooks.Start();
+            if (Cfg.General.Guard) Guard.Launch();
 
             SystemEvents.PowerModeChanged += (s, e) =>
             {
                 if (e.Mode == PowerModes.Resume)
-                    ui.BeginInvoke(new Action(delegate { AudioVolume.Reset(); if (!Safe && !hooks.Paused) hooks.Start(); }));
+                    ui.BeginInvoke(new Action(delegate { AudioVolume.Reset(); hooks.Start(); }));
             };
             SystemEvents.SessionEnding += delegate { ui.BeginInvoke(new Action(Exit)); };
 
+            // Installed by the .msi: the installer already created the autostart entry, so keep it on.
+            if (!Cfg.General.FirstRunDone && Elevation.RunKeyExists()) Cfg.General.Autostart = true;
             BuildTray();
             ListenForSignals();
             ApplyAutostart();
 
             if (ConfigStore.RecoveredFromCorruption) Notify("Configuração recuperada", "O arquivo de configuração estava danificado e foi restaurado a partir do backup.");
-            if (Safe) Notify("VTZ Start em modo seguro", "O menu Iniciar nativo está ativo. Abra o VTZ Studio pela bandeja para corrigir as configurações.");
+            if (Safe) Notify("VTZ Start em modo seguro", "Tema simples, sem mídia do usuário. Abra o VTZ Studio pela bandeja para corrigir as configurações.");
             else if (!Cfg.General.FirstRunDone)
             {
                 Cfg.General.FirstRunDone = true; SaveSoon();
-                Notify("VTZ Start ativo", "Pressione a tecla Windows. Emergência: Ctrl+Alt+Shift+F12 restaura o menu nativo.");
+                Notify("VTZ Start ativo", "A tecla Windows agora abre o VTZ Start. O menu nativo continua disponível pela bandeja. Emergência: Ctrl+Alt+Shift+F12.");
             }
             if (openStudio) OpenStudio("Geral");
         }
@@ -164,6 +179,7 @@ namespace VTZStart
             Cfg = Sanitizer.Fix(Json.Clone(next));
             ApplyHookSettings();
             ApplyAutostart();
+            if (Cfg.General.Guard) Guard.Launch(); else Guard.RequestStop();
             menu.Rebuild();
             SaveNow();
         }
@@ -198,16 +214,17 @@ namespace VTZStart
             if (hooks == null) return;
             var g = Cfg.General;
             hooks.WinKey = g.WinKey; hooks.StartButton = g.StartButton; hooks.AltHotkey = g.AltHotkey; hooks.GamingPassthrough = g.GamingPassthrough;
+            hooks.BlockNative = g.BlockNative; hooks.BlockCtrlEsc = g.BlockCtrlEsc;
         }
 
         public bool HooksInstalled { get { return hooks != null && hooks.Installed && !hooks.Paused; } }
 
         public void SetPaused(bool paused)
         {
-            if (hooks == null || Safe) return;
+            if (hooks == null) return;
             hooks.Paused = paused;
             if (pauseItem != null) pauseItem.Checked = paused;
-            tray.Text = paused ? "VTZ Start (pausado: menu nativo ativo)" : "VTZ Start";
+            tray.Text = paused ? "VTZ Start (pausado)" : "VTZ Start";
             if (paused) menu.HideMenu(true);
         }
 
@@ -271,11 +288,12 @@ namespace VTZStart
             m.Items.Add("Abrir menu", null, delegate { menu.ShowMenu(); });
             m.Items.Add("VTZ Studio", null, delegate { OpenStudio("Geral"); });
             m.Items.Add(new WF.ToolStripSeparator());
-            pauseItem = new WF.ToolStripMenuItem("Pausar (usar menu nativo)", null, delegate { SetPaused(!hooks.Paused); }) { Enabled = !Safe };
+            m.Items.Add("Abrir menu nativo do Windows", null, delegate { InputHooks.OpenNativeMenu(); });
+            pauseItem = new WF.ToolStripMenuItem("Pausar (a tecla Windows não abre nada)", null, delegate { SetPaused(!hooks.Paused); });
             m.Items.Add(pauseItem);
             m.Items.Add(Safe ? "Reiniciar em modo normal" : "Reiniciar em modo seguro", null, delegate { Restart(Safe ? "" : "--safe"); });
             m.Items.Add(new WF.ToolStripSeparator());
-            m.Items.Add("Sair (restaura o menu nativo)", null, delegate { Exit(); });
+            m.Items.Add("Sair do VTZ Start", null, delegate { Exit(); });
             tray.ContextMenuStrip = m;
             tray.MouseClick += (s, e) => { if (e.Button == WF.MouseButtons.Left) ui.BeginInvoke(new Action(menu.Toggle)); };
             tray.DoubleClick += delegate { OpenStudio("Geral"); };
@@ -317,11 +335,32 @@ namespace VTZStart
                 using (var k = Registry.CurrentUser.OpenSubKey(RunKey, true))
                 {
                     if (k == null) return;
-                    if (Cfg.General.Autostart) k.SetValue("VTZStart", "\"" + Process.GetCurrentProcess().MainModule.FileName + "\"");
+                    // In administrator mode the elevated logon task starts the app instead of the Run key.
+                    if (Cfg.General.Autostart && !Cfg.General.Elevated) k.SetValue("VTZStart", "\"" + Process.GetCurrentProcess().MainModule.FileName + "\" --autostart");
                     else if (k.GetValue("VTZStart") != null) k.DeleteValue("VTZStart", false);
                 }
             }
             catch (Exception ex) { Log.Error("Inicialização automática", ex); }
+        }
+
+        /// <summary>Turns administrator mode on/off (one UAC prompt) and restarts in the new mode. Returns false if cancelled.</summary>
+        public bool SetElevated(bool on)
+        {
+            if (on)
+            {
+                if (!Elevation.CreateTask()) return false;
+                Cfg.General.Elevated = true; ApplyAutostart(); SaveNow();
+                Guard.RequestStop(); // the elevated instance starts its own guard
+                Elevation.RelaunchAfterExit(true);
+                Exit();
+            }
+            else
+            {
+                if (!Elevation.DeleteTask()) return false;
+                Cfg.General.Elevated = false; ApplyAutostart(); SaveNow();
+                if (Elevation.IsElevated) { Guard.RequestStop(); Elevation.RelaunchAfterExit(false); Exit(); }
+            }
+            return true;
         }
 
         void Restart(string args)

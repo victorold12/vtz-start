@@ -755,7 +755,32 @@ namespace VTZStart
 
         void BuildGeneral()
         {
-            Section("Abrir o menu");
+            Section("Menu Iniciar nativo do Windows");
+            Toggle("Nunca abrir o menu nativo com a tecla Windows", () => G.BlockNative, v => G.BlockNative = v);
+            Toggle("Bloquear também Ctrl+Esc", () => G.BlockCtrlEsc, v => G.BlockCtrlEsc = v);
+            AddNote("O menu nativo não é removido: ele continua no Windows e abre pela bandeja → \"Abrir menu nativo do Windows\". Com o bloqueio ligado, a tecla Windows sozinha nunca o abre: nem com o VTZ Start pausado, nem em jogos, nem em modo seguro. Win+E, Win+R, Win+D e as outras combinações continuam funcionando.");
+            Buttons("Abrir menu nativo agora", (Action)delegate { InputHooks.OpenNativeMenu(); });
+            Section("Proteção contra falhas");
+            Toggle("Reiniciar o VTZ Start automaticamente se ele travar", () => G.Guard, v => G.Guard = v);
+            AddNote("Um processo guardião, leve e sem interface, reabre o VTZ Start em cerca de 1 segundo se ele fechar por erro. Fechar pela bandeja ou pelo Gerenciador de Tarefas é respeitado.");
+            Section("Janelas de administrador");
+            AddNote("O Windows não entrega as teclas digitadas sobre uma janela de administrador (Gerenciador de Tarefas, instaladores, Prompt como admin) a programas comuns. Nessas janelas, a tecla Windows abriria o menu nativo. O modo administrador resolve isso: o VTZ Start passa a iniciar por uma tarefa agendada com privilégios elevados (uma confirmação do UAC só ao ativar). Os apps continuam abrindo como usuário normal.");
+            AddNote(G.Elevated ? (Elevation.IsElevated ? "Estado: ATIVO (executando como administrador)." : "Estado: ativado, mas esta instância não está elevada. Reinicie o PC ou use o botão abaixo.") : "Estado: desativado.");
+            if (!G.Elevated)
+                Buttons("Ativar modo administrador", (Action)delegate
+                {
+                    if (dirty) Save();
+                    if (!app.SetElevated(true)) status.Text = "Modo administrador não ativado (UAC cancelado ou erro)";
+                });
+            else
+                Buttons("Desativar modo administrador", (Action)delegate
+                {
+                    if (dirty) Save();
+                    if (app.SetElevated(false)) { cfg.General.Elevated = false; committed = Json.Write(cfg); RefreshProps(); }
+                    else status.Text = "Não foi possível desativar (UAC cancelado ou erro)";
+                }, "Reiniciar como administrador", (Action)delegate { Guard.RequestStop(); Elevation.RelaunchAfterExit(true); app.Exit(); });
+
+            Section("Abrir o VTZ Start");
             Toggle("Tecla Windows abre o VTZ Start", () => G.WinKey, v => G.WinKey = v);
             Toggle("Clique no botão Iniciar abre o VTZ Start", () => G.StartButton, v => G.StartButton = v);
             Toggle("Atalho alternativo Ctrl+Alt+Espaço", () => G.AltHotkey, v => G.AltHotkey = v);
@@ -766,9 +791,9 @@ namespace VTZStart
             Toggle("Iniciar com o Windows", () => G.Autostart, v => G.Autostart = v);
             Toggle("Ícone na bandeja do sistema", () => G.Tray, v => G.Tray = v);
             Toggle("Manter nome e foto ao trocar de tema", () => G.KeepIdentity, v => G.KeepIdentity = v);
-            Section("Segurança e recuperação");
-            AddNote("Emergência: Ctrl+Alt+Shift+F12 encerra o VTZ Start e o menu Iniciar nativo volta na hora. O VTZ Start não altera arquivos do Windows: se ele fechar ou travar, o menu nativo volta sozinho.");
-            Buttons("Pausar (usar menu nativo)", (Action)delegate { app.SetPaused(true); status.Text = "Pausado: menu nativo ativo"; },
+            Section("Emergência");
+            AddNote("Ctrl+Alt+Shift+F12 encerra o VTZ Start (o guardião respeita) e o menu nativo volta a abrir pela tecla Windows. O VTZ Start não altera arquivos do Windows.");
+            Buttons("Pausar (Win não abre nada)", (Action)delegate { app.SetPaused(true); status.Text = "Pausado"; },
                     "Retomar", (Action)delegate { app.SetPaused(false); status.Text = "VTZ Start ativo"; },
                     "Sair do VTZ Start", (Action)delegate { app.Exit(); });
         }
@@ -1401,9 +1426,10 @@ namespace VTZStart
             Toggle("Botão Iniciar da barra de tarefas", () => G.StartButton, v => G.StartButton = v);
             Toggle("Ctrl+Alt+Espaço", () => G.AltHotkey, v => G.AltHotkey = v);
             AddNote("Esc fecha o menu. Setas navegam, Enter abre. Comece a digitar para pesquisar.");
-            AddNote("Emergência (sempre ativo): Ctrl+Alt+Shift+F12 encerra o VTZ Start e devolve o menu nativo.");
+            AddNote("Emergência (sempre ativo): Ctrl+Alt+Shift+F12 encerra o VTZ Start.");
+            Toggle("Ctrl+Esc também abre o VTZ Start (bloqueia o nativo)", () => G.BlockCtrlEsc, v => G.BlockCtrlEsc = v);
             Section("Atalhos do Windows preservados");
-            AddNote("Win+E, Win+D, Win+R, Win+L, Win+Tab, Win+I, Win+V, Win+Shift+S e todas as outras combinações com a tecla Windows continuam funcionando normalmente: só o toque isolado da tecla Windows é interceptado. Ctrl+Esc continua abrindo o menu nativo.");
+            AddNote("Win+E, Win+D, Win+R, Win+L, Win+Tab, Win+I, Win+V, Win+Shift+S e todas as outras combinações com a tecla Windows continuam funcionando normalmente: só o toque isolado da tecla Windows (e Ctrl+Esc, se bloqueado em Geral) é interceptado. O menu nativo abre pela bandeja.");
             Section("MyDockFinder e outras ferramentas");
             AddNote("O VTZ Start não altera configurações de outros programas. Se o botão Iniciar do seu dock já abre o menu do Windows, ele abrirá o VTZ Start (o dock envia a tecla Windows). Em caso de conflito, desative \"Botão Iniciar\" acima e use a tecla Windows ou Ctrl+Alt+Espaço.");
         }
@@ -1414,8 +1440,8 @@ namespace VTZStart
             Choice("Perfil de desempenho", new[] { "performance", "balanced", "quality" }, new[] { "Performance", "Equilibrado", "Qualidade" }, () => G.PerfMode, v => G.PerfMode = v);
             AddNote("Performance: sem GIFs animados, sem desfoque/Acrylic, sem sombras e sem animações. Equilibrado: efeitos leves, mídia pausada com o menu fechado. Qualidade: todos os efeitos (as otimizações de mídia invisível continuam ativas).");
             Section("Jogos");
-            Toggle("Não interceptar em tela cheia/jogos", () => G.GamingPassthrough, v => G.GamingPassthrough = v);
-            AddNote("Com um jogo ou app em tela cheia na frente, a tecla Windows e o botão Iniciar voltam ao comportamento nativo. O VTZ Start não injeta código em jogos e não interage com anti-cheat (Vanguard incluso): usa apenas hooks de teclado/mouse de baixo nível do próprio Windows, sem drivers.");
+            Toggle("Não abrir o VTZ Start sobre jogos/tela cheia", () => G.GamingPassthrough, v => G.GamingPassthrough = v);
+            AddNote("Com um jogo ou app em tela cheia na frente, a tecla Windows não faz nada (nem o VTZ Start nem o menu nativo aparecem), então o jogo não é minimizado. O VTZ Start não injeta código em jogos e não interage com anti-cheat (Vanguard incluso): usa apenas hooks de teclado/mouse de baixo nível do próprio Windows, sem drivers.");
             Section("Mídia");
             Slider("Limite de resolução de GIF (px)", () => G.GifMaxSize, v => G.GifMaxSize = (int)v, 128, 1600, 16, "0");
             AddNote("GIFs são reduzidos a esse tamanho e têm um teto de memória por arquivo, para o menu continuar leve.");
@@ -1482,7 +1508,8 @@ namespace VTZStart
             sb.AppendLine("VTZ Start " + App.Version + (Paths.Portable ? " (portátil)" : ""));
             sb.AppendLine("Windows: " + build);
             sb.AppendLine(".NET Framework CLR: " + Environment.Version);
-            sb.AppendLine("Hooks: " + (app.HooksInstalled ? "ativos" : "inativos") + (app.Safe ? " — modo seguro" : ""));
+            sb.AppendLine("Hooks: " + (app.HooksInstalled ? "ativos" : "inativos") + (app.Safe ? " — modo seguro" : "") + " · menu nativo " + (cfg.General.BlockNative ? "bloqueado na tecla Win" : "liberado"));
+            sb.AppendLine("Executando como administrador: " + (Elevation.IsElevated ? "sim" : "não") + " · guardião: " + (Guard.Running ? "ativo" : "inativo"));
             sb.AppendLine("Tela cheia/jogo detectado agora: " + (Fullscreen.Now() ? "sim" : "não"));
             sb.AppendLine("Apps indexados: " + AppCatalog.Apps.Count + "   Ícones em memória: " + IconService.CachedCount);
             sb.AppendLine("Memória (working set): " + (proc.WorkingSet64 / 1048576.0).ToString("0.0") + " MB");
@@ -1499,6 +1526,11 @@ namespace VTZStart
                     "Autoteste (configuração, temas, segurança)", (Action)delegate
                     {
                         try { Process.Start(Process.GetCurrentProcess().MainModule.FileName, "--selftest"); ((TextBlock)result).Text = "Autoteste iniciado: o relatório abre ao terminar (pasta logs)."; } catch (Exception ex) { ((TextBlock)result).Text = ex.Message; }
+                    },
+                    "Simular travamento (testa o guardião)", (Action)delegate
+                    {
+                        if (MessageBox.Show(this, "O VTZ Start vai fechar de propósito como se tivesse travado. Com o guardião ligado, ele reabre em cerca de 1 segundo. Continuar?", "VTZ Studio", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
+                        { Log.Info("Travamento simulado pelo usuário"); Environment.FailFast("Teste do guardião (simulado pelo usuário)"); }
                     },
                     "Copiar relatório", (Action)delegate { try { Clipboard.SetText(sb.ToString()); status.Text = "Relatório copiado"; } catch { } },
                     "Abrir logs", (Action)delegate { Launcher.Open(Paths.Logs); });

@@ -1,7 +1,8 @@
 // VTZ Start - Windows key / Start button interception.
-// No DLL injection: two user-mode low-level hooks on their own thread. If VTZ Start exits or crashes, Windows removes
-// the hooks automatically and the native Start menu works again — nothing in the system is modified.
-// The lone-Win trick (replaying the key-up behind the unassigned VK 0xE8) is the same one used by AutoHotkey and Nexo (MIT).
+// No DLL injection: two user-mode low-level hooks on their own thread. Nothing in the system is modified: the native
+// Start menu still exists (tray -> "Abrir menu nativo do Windows"), it just never opens from the Windows key while
+// VTZ Start is running. The lone-Win trick (replaying the key-up behind the unassigned VK 0xE8) is the same one used
+// by AutoHotkey ("MenuMaskKey") and Nexo (MIT).
 using System;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -11,15 +12,18 @@ namespace VTZStart
 {
     internal sealed class InputHooks : IDisposable
     {
+        // WinKey: Win opens VTZ Start. BlockNative: Win never opens the native menu (in every state: paused, games, safe mode).
         public volatile bool WinKey = true, StartButton = true, AltHotkey = true, GamingPassthrough = true, Paused;
-        public Action OnToggle;        // called on the hook thread; the receiver must marshal to the UI thread
+        public volatile bool BlockNative = true, BlockCtrlEsc = true;
+        public Action OnToggle;        // raised on a pool thread; the receiver must marshal to the UI thread
         public Action OnEmergency;
 
         Thread thread; uint threadId;
         IntPtr kbHook, msHook;
         Native.HookProc kbProc, msProc; // kept alive: the GC must not collect delegates the OS calls
-        bool winDown, combo, ctrl, alt, shift, eatLeftUp;
+        bool winDown, combo, ctrl, alt, shift, eatLeftUp, eatEscUp;
         public volatile bool Installed;
+        public int Rehooks;
 
         public void Start()
         {
@@ -34,19 +38,36 @@ namespace VTZStart
                 msHook = Native.SetWindowsHookEx(Native.WH_MOUSE_LL, msProc, mod, 0);
                 Installed = kbHook != IntPtr.Zero;
                 if (kbHook == IntPtr.Zero) Log.Error("SetWindowsHookEx (teclado) falhou: " + Marshal.GetLastWin32Error(), null);
+                // Windows silently drops a low-level hook that ever answers too slowly (LowLevelHooksTimeout), and other
+                // tools may hook the keyboard after us. Re-installing every 20 s keeps the hook alive and first in line.
+                IntPtr timer = Native.SetTimer(IntPtr.Zero, IntPtr.Zero, 20000, IntPtr.Zero);
                 ready.Set();
                 Native.MSG msg;
-                while (Native.GetMessage(out msg, IntPtr.Zero, 0, 0) > 0) { Native.TranslateMessage(ref msg); Native.DispatchMessage(ref msg); }
+                while (Native.GetMessage(out msg, IntPtr.Zero, 0, 0) > 0)
+                {
+                    if (msg.message == Native.WM_TIMER && msg.hwnd == IntPtr.Zero) { Rehook(mod); continue; }
+                    Native.TranslateMessage(ref msg); Native.DispatchMessage(ref msg);
+                }
+                Native.KillTimer(IntPtr.Zero, timer);
                 if (kbHook != IntPtr.Zero) Native.UnhookWindowsHookEx(kbHook);
                 if (msHook != IntPtr.Zero) Native.UnhookWindowsHookEx(msHook);
                 kbHook = msHook = IntPtr.Zero; Installed = false;
             });
             thread.IsBackground = true;
-            thread.Priority = ThreadPriority.AboveNormal; // hooks must answer fast or Windows drops them
+            thread.Priority = ThreadPriority.Highest; // hooks must answer fast or Windows drops them
             thread.Name = "VTZ hooks";
             thread.Start();
             ready.WaitOne(2000);
             Log.Info("Hooks instalados: " + Installed);
+        }
+
+        void Rehook(IntPtr mod)
+        {
+            IntPtr nk = Native.SetWindowsHookEx(Native.WH_KEYBOARD_LL, kbProc, mod, 0);
+            if (nk != IntPtr.Zero) { IntPtr old = kbHook; kbHook = nk; if (old != IntPtr.Zero) Native.UnhookWindowsHookEx(old); Installed = true; }
+            IntPtr nm = Native.SetWindowsHookEx(Native.WH_MOUSE_LL, msProc, mod, 0);
+            if (nm != IntPtr.Zero) { IntPtr old = msHook; msHook = nm; if (old != IntPtr.Zero) Native.UnhookWindowsHookEx(old); }
+            Rehooks++;
         }
 
         public void Stop()
@@ -61,6 +82,12 @@ namespace VTZStart
 
         void Fire(Action a) { if (a != null) ThreadPool.QueueUserWorkItem(delegate { try { a(); } catch { } }); }
 
+        static void Mask(uint vk)
+        {
+            var inputs = new[] { Native.Key(0xE8, false), Native.Key(0xE8, true), Native.Key((ushort)vk, true) };
+            Native.SendInput(3, inputs, Marshal.SizeOf(typeof(Native.INPUT)));
+        }
+
         IntPtr KeyboardProc(int code, IntPtr w, IntPtr l)
         {
             try
@@ -68,7 +95,7 @@ namespace VTZStart
                 if (code >= 0)
                 {
                     var k = (Native.KBDLLHOOKSTRUCT)Marshal.PtrToStructure(l, typeof(Native.KBDLLHOOKSTRUCT));
-                    if (k.dwExtraInfo != Native.InputMarker)
+                    if (k.dwExtraInfo != Native.InputMarker) // keys we inject ourselves pass untouched
                     {
                         int m = w.ToInt32();
                         bool down = m == Native.WM_KEYDOWN || m == Native.WM_SYSKEYDOWN, up = m == Native.WM_KEYUP || m == Native.WM_SYSKEYUP;
@@ -80,30 +107,43 @@ namespace VTZStart
                         // Emergency: Ctrl+Alt+Shift+F12 always works, even when paused.
                         if (down && vk == 0x7B && ctrl && alt && shift) { Fire(OnEmergency); return (IntPtr)1; }
 
-                        if (!Paused)
-                        {
-                            if (AltHotkey && down && vk == 0x20 && ctrl && alt && !shift) { Fire(OnToggle); return (IntPtr)1; }
+                        if (!Paused && AltHotkey && down && vk == 0x20 && ctrl && alt && !shift) { Fire(OnToggle); return (IntPtr)1; }
 
-                            bool isWin = vk == Native.VK_LWIN || vk == Native.VK_RWIN;
-                            if (WinKey && isWin)
+                        bool isWin = vk == Native.VK_LWIN || vk == Native.VK_RWIN;
+                        if (isWin)
+                        {
+                            if (down) { if (!winDown) { winDown = true; combo = false; } }
+                            else if (up)
                             {
-                                if (down) { if (!winDown) { winDown = true; combo = false; } }
-                                else if (up)
+                                bool solo = winDown && !combo;
+                                winDown = false;
+                                if (solo)
                                 {
-                                    bool solo = winDown && !combo;
-                                    winDown = false;
-                                    if (solo && !(GamingPassthrough && Fullscreen.Now()))
+                                    bool gaming = GamingPassthrough && Fullscreen.Now();
+                                    bool openVtz = WinKey && !Paused && !gaming;
+                                    if (openVtz || BlockNative)
                                     {
-                                        // Swallow the release and replay it behind a dummy key: Windows sees "Win + key"
-                                        // and does not open its own menu. Win+E, Win+D, Win+R... are never touched.
-                                        var inputs = new[] { Native.Key(0xE8, false), Native.Key(0xE8, true), Native.Key((ushort)vk, true) };
-                                        Native.SendInput(3, inputs, Marshal.SizeOf(typeof(Native.INPUT)));
-                                        Fire(OnToggle);
+                                        // Swallow the release and replay it behind a dummy key: Windows sees "Win + key" and
+                                        // does not open its own menu. Win+E, Win+D, Win+R... are never touched.
+                                        Mask(vk);
+                                        if (openVtz) Fire(OnToggle);
                                         return (IntPtr)1;
                                     }
                                 }
                             }
-                            else if (down && winDown) combo = true;
+                        }
+                        else if (down && winDown) combo = true;
+
+                        // Ctrl+Esc is the other built-in way to open the native menu.
+                        if (vk == 0x1B)
+                        {
+                            if (down && ctrl && !alt && !shift && !winDown && BlockCtrlEsc)
+                            {
+                                eatEscUp = true;
+                                if (WinKey && !Paused && !(GamingPassthrough && Fullscreen.Now())) Fire(OnToggle);
+                                return (IntPtr)1;
+                            }
+                            if (up && eatEscUp) { eatEscUp = false; return (IntPtr)1; }
                         }
                     }
                 }
@@ -116,7 +156,7 @@ namespace VTZStart
         {
             try
             {
-                if (code >= 0 && !Paused)
+                if (code >= 0)
                 {
                     int m = w.ToInt32();
                     if (m == Native.WM_LBUTTONDOWN || m == Native.WM_LBUTTONUP || m == 0x204 || m == 0x207)
@@ -126,11 +166,15 @@ namespace VTZStart
                         if (m == Native.WM_LBUTTONDOWN && StartButton)
                         {
                             var ms = (Native.MSLLHOOKSTRUCT)Marshal.PtrToStructure(l, typeof(Native.MSLLHOOKSTRUCT));
-                            if ((ms.flags & 1) == 0 && IsStartButton(ms.pt) && !(GamingPassthrough && Fullscreen.Now()))
+                            if ((ms.flags & 1) == 0 && IsStartButton(ms.pt))
                             {
-                                eatLeftUp = true;
-                                Fire(OnToggle);
-                                return (IntPtr)1;
+                                bool openVtz = !Paused && !(GamingPassthrough && Fullscreen.Now());
+                                if (openVtz || BlockNative)
+                                {
+                                    eatLeftUp = true;
+                                    if (openVtz) Fire(OnToggle);
+                                    return (IntPtr)1;
+                                }
                             }
                         }
                     }
@@ -148,6 +192,13 @@ namespace VTZStart
             if (Native.ClassOf(h) != "Start") return false;
             string root = Native.ClassOf(Native.GetAncestor(h, 2));
             return root == "Shell_TrayWnd" || root == "Shell_SecondaryTrayWnd";
+        }
+
+        /// <summary>Opens the real Windows Start menu on purpose (tray item). The keys carry our marker, so our own hook lets them through.</summary>
+        public static void OpenNativeMenu()
+        {
+            var inputs = new[] { Native.Key(0x11, false), Native.Key(0x1B, false), Native.Key(0x1B, true), Native.Key(0x11, true) };
+            Native.SendInput(4, inputs, Marshal.SizeOf(typeof(Native.INPUT)));
         }
     }
 

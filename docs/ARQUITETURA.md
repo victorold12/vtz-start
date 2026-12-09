@@ -7,7 +7,8 @@
 | Arquivo | Responsabilidade |
 |---|---|
 | `App.cs` | entrada, instância única, sinais entre processos, bandeja, modo seguro, inicialização automática (HKCU), controlador |
-| `Input.cs` | hooks de teclado/mouse numa thread própria; Win sozinha, botão Iniciar, Ctrl+Alt+Espaço, emergência; detecção de tela cheia |
+| `Input.cs` | hooks de teclado/mouse numa thread própria, reinstalados a cada 20 s; Win sozinha e Ctrl+Esc (menu nativo bloqueado em todos os estados), botão Iniciar, Ctrl+Alt+Espaço, emergência; detecção de tela cheia; abertura intencional do menu nativo |
+| `Elevation.cs` | modo administrador (tarefa agendada de logon com privilégios elevados, apps abertos como usuário via Explorer) e o guardião que reinicia o app após travamentos |
 | `MenuWindow.cs` | janela sem borda: posição (monitor do cursor, lado da barra), Acrylic/Blur, animações, métrica de abertura |
 | `MenuView.cs` | o menu inteiro (usado também como pré-visualização do Studio) |
 | `Studio.cs` | VTZ Studio: 19 categorias, pesquisa de configurações, desfazer/refazer, temas, backup, diagnóstico |
@@ -20,3 +21,5 @@
 | `SelfTest.cs` | autoteste `--selftest` |
 
 **Economia de recursos:** a janela é criada uma vez e só escondida e mostrada (abertura "aquecida"). GIFs, animações em loop e widgets param quando o menu está fechado. Widgets desligados não fazem nenhuma consulta. As listas são virtualizadas, e não há polling com o menu fechado nem serviços ou processos auxiliares.
+
+**Instalador:** `scripts/build-msi.ps1` monta o `.msi` direto pela API do Windows Installer (COM `WindowsInstaller.Installer`): tabelas, cabinet do `makecab.exe` embutido, componentes x64, atalhos, inicialização (HKCU\Run), upgrade maior (UpgradeCode fixo) e ações para encerrar o app e remover a tarefa do modo administrador na desinstalação.

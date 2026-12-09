@@ -41,7 +41,8 @@ if errorlevel 1 (
   echo.
   echo  [ERRO] A compilacao falhou. Copie as linhas de erro acima e envie para correcao.
   echo.
-  pause & exit /b 1
+  if /i not "%~1"=="nopause" pause
+  exit /b 1
 )
 
 xcopy /e /i /y /q assets dist\assets >nul
@@ -57,4 +58,5 @@ echo    1. dist\VTZStart.exe --selftest   (autoteste; abre um relatorio)
 echo    2. scripts\install.bat             (instala para o seu usuario)  ou
 echo       dist\VTZStart.exe               (roda direto da pasta dist)
 echo.
-pause
+if /i not "%~1"=="nopause" pause
+exit /b 0
