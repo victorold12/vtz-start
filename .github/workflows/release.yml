@@ -45,6 +45,24 @@ jobs:
           .\scripts\build-msi.ps1 -Version ${{ steps.ver.outputs.version }}
           Copy-Item "dist\VTZStart-${{ steps.ver.outputs.version }}-x64.msi" "dist\VTZStart-Setup-x64.msi"
 
+      - name: Testar o .msi (instalar, conferir, desinstalar)
+        shell: powershell
+        run: |
+          $msi = (Resolve-Path dist\VTZStart-Setup-x64.msi).Path
+          $p = Start-Process msiexec.exe -ArgumentList "/i `"$msi`" /qn /l*v install.log" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { Get-Content install.log -Tail 60; throw "Instalacao falhou (codigo $($p.ExitCode))" }
+          $dir = "$env:ProgramFiles\VTZ Start"
+          foreach ($f in 'VTZStart.exe', 'restaurar-menu-nativo.bat', 'assets\banner.png', 'assets\vtz.ico') { if (-not (Test-Path "$dir\$f")) { throw "Arquivo ausente apos instalar: $f" } }
+          $menu = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs"
+          foreach ($l in 'VTZ Start.lnk', 'VTZ Studio.lnk') { if (-not (Test-Path "$menu\$l")) { throw "Atalho ausente: $l" } }
+          Write-Host "Instalado OK em $dir"
+          Get-Process VTZStart -ErrorAction SilentlyContinue | Stop-Process -Force
+          $u = Start-Process msiexec.exe -ArgumentList "/x `"$msi`" /qn /l*v uninstall.log" -Wait -PassThru
+          if ($u.ExitCode -ne 0) { Get-Content uninstall.log -Tail 60; throw "Desinstalacao falhou (codigo $($u.ExitCode))" }
+          if (Test-Path "$dir\VTZStart.exe") { throw "Arquivos ficaram apos desinstalar" }
+          if (Test-Path "$menu\VTZ Start.lnk") { throw "Atalho ficou apos desinstalar" }
+          Write-Host "Desinstalado OK"
+
       - name: Guardar arquivos do build
         uses: actions/upload-artifact@v4
         with:
