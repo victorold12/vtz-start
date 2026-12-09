@@ -23,14 +23,14 @@ using WF = System.Windows.Forms;
 [assembly: AssemblyTitle("Instalador do VTZ Start")]
 [assembly: AssemblyProduct("VTZ Start")]
 [assembly: AssemblyCompany("VTZ")]
-[assembly: AssemblyVersion("1.0.2.0")]
-[assembly: AssemblyFileVersion("1.0.2.0")]
+[assembly: AssemblyVersion("1.0.3.0")]
+[assembly: AssemblyFileVersion("1.0.3.0")]
 
 namespace VTZSetup
 {
     internal static class Program
     {
-        public const string Version = "1.0.2";
+        public const string Version = "1.0.3";
 
         [STAThread]
         static int Main(string[] args)
@@ -84,7 +84,16 @@ namespace VTZSetup
         /// <summary>Closes VTZ Start and its guard (a deliberate kill: the guard does not restart it).</summary>
         public static void StopApp()
         {
-            Run("taskkill.exe", "/F /IM VTZStart.exe");
+            // 1) ask the running VTZ Start to close itself: it saves everything before leaving
+            if (Process.GetProcessesByName("VTZStart").Length > 0)
+            {
+                try { System.Threading.EventWaitHandle.OpenExisting("Local\\VTZStart.GuardStop").Set(); } catch { }
+                try { System.Threading.EventWaitHandle.OpenExisting("Local\\VTZStart.Exit").Set(); } catch { }
+                for (int i = 0; i < 40 && Process.GetProcessesByName("VTZStart").Length > 0; i++) System.Threading.Thread.Sleep(150);
+            }
+            // 2) anything still open is closed by force (a deliberate kill: the guard does not restart it)
+            if (Process.GetProcessesByName("VTZStart").Length > 0) { WriteLog("VTZ Start não fechou a tempo: encerrando à força"); Run("taskkill.exe", "/F /IM VTZStart.exe"); }
+            else WriteLog("VTZ Start fechou sozinho (configurações salvas)");
             for (int i = 0; i < 20 && Process.GetProcessesByName("VTZStart").Length > 0; i++) System.Threading.Thread.Sleep(150);
         }
 
@@ -103,6 +112,21 @@ namespace VTZSetup
             }
             catch { }
             return false;
+        }
+
+        public static string InstalledVersion()
+        {
+            try
+            {
+                using (var k = Registry.LocalMachine.OpenSubKey(UninstKey))
+                {
+                    if (k == null) return null;
+                    string d = k.GetValue("InstallLocation") as string;
+                    if (string.IsNullOrEmpty(d) || !File.Exists(Path.Combine(d, "VTZStart.exe"))) return null;
+                    return (k.GetValue("DisplayVersion") as string) ?? "?";
+                }
+            }
+            catch { return null; }
         }
 
         public static string InstalledDir()
@@ -338,8 +362,12 @@ namespace VTZSetup
         void ShowOptionsPage()
         {
             var sp = new StackPanel();
-            sp.Children.Add(H("Instalar o VTZ Start"));
-            sp.Children.Add(P("Substitui o menu Iniciar ao pressionar a tecla Windows. O menu nativo continua disponível com Ctrl+Esc. Nada é baixado da internet: tudo já está neste instalador."));
+            string installed = Engine.InstalledVersion();
+            bool upgrade = installed != null;
+            sp.Children.Add(H(upgrade ? "Atualizar o VTZ Start" : "Instalar o VTZ Start"));
+            sp.Children.Add(P(upgrade
+                ? "Versão instalada: " + installed + "  →  nova: " + Program.Version + ". Não precisa desinstalar: os arquivos do programa são substituídos e suas configurações, temas, wallpapers, GIFs e fontes são mantidos."
+                : "Substitui o menu Iniciar ao pressionar a tecla Windows. O menu nativo continua disponível com Ctrl+Esc. Nada é baixado da internet: tudo já está neste instalador."));
             if (Engine.MsiInstalled())
             {
                 sp.Children.Add(new TextBlock { Text = "O VTZ Start já está instalado pelo pacote .msi. Desinstale-o em Configurações → Aplicativos antes de usar este instalador.", Foreground = B("#FFFFB86B"), FontSize = 13, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 14, 0, 0) });
@@ -364,7 +392,7 @@ namespace VTZSetup
             sp.Children.Add(Check("Iniciar o VTZ Start junto com o Windows", optAutostart, v => optAutostart = v));
             sp.Children.Add(Check("Criar atalho na área de trabalho", optDesktop, v => optDesktop = v));
             sp.Children.Add(Check("Abrir o VTZ Start ao concluir", optLaunch, v => optLaunch = v));
-            Layout(sp, Button("Cancelar", false, Close), Button("Instalar", true, StartInstall));
+            Layout(sp, Button("Cancelar", false, Close), Button(upgrade ? "Atualizar" : "Instalar", true, StartInstall));
         }
 
         FrameworkElement ProgressBody(string title)

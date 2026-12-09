@@ -80,6 +80,24 @@ jobs:
           $un = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\VTZStart' -ErrorAction SilentlyContinue
           if (-not $un) { throw "Nao aparece em Aplicativos (chave de desinstalacao ausente)" }
           Write-Host "Instalado OK: $dir | autostart: $run"
+          # Atualizacao por cima: com o app aberto, rodar o instalador de novo deve fechar o app sozinho e manter os dados
+          $data = "$env:APPDATA\VTZStart"
+          Start-Process "$dir\VTZStart.exe" -ArgumentList '--autostart'
+          Start-Sleep -Seconds 8
+          if (-not (Get-Process VTZStart -ErrorAction SilentlyContinue)) { Get-Content "$data\logs\*" -ErrorAction SilentlyContinue | Select-Object -Last 30; throw "O app nao ficou aberto para o teste de atualizacao" }
+          if (-not (Test-Path "$data\config.json")) { throw "config.json nao foi criado pelo app" }
+          Set-Content "$data\media\ci-marcador.txt" 'manter'
+          Remove-Item "$env:TEMP\VTZStart-Setup.log" -ErrorAction SilentlyContinue
+          $p2 = Start-Process dist\VTZStart-Setup.exe -ArgumentList '/S' -Wait -PassThru
+          if ($p2.ExitCode -ne 0) { throw "Atualizacao (.exe) falhou (codigo $($p2.ExitCode))" }
+          $slog = Get-Content "$env:TEMP\VTZStart-Setup.log" -Raw
+          Write-Host $slog
+          if ($slog -notmatch 'fechou sozinho') { throw "O instalador precisou forcar o fechamento do app (configuracoes pendentes poderiam se perder)" }
+          if (-not (Test-Path "$data\config.json")) { throw "Configuracao apagada na atualizacao" }
+          if (-not (Test-Path "$data\media\ci-marcador.txt")) { throw "Midia do usuario apagada na atualizacao" }
+          Write-Host "Atualizacao por cima OK: dados mantidos"
+          Get-Process VTZStart -ErrorAction SilentlyContinue | Stop-Process -Force
+          Start-Sleep -Seconds 2
           $u = Start-Process "$dir\Desinstalar.exe" -ArgumentList '--uninstall /S' -Wait -PassThru
           if ($u.ExitCode -ne 0) { throw "Desinstalacao (.exe) falhou (codigo $($u.ExitCode))" }
           Start-Sleep -Seconds 8

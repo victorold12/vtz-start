@@ -17,7 +17,7 @@ O VTZ Start não modifica arquivos do Windows, não substitui o explorer.exe, n�
 O guardião respeita os itens 1 a 4. Ele só reabre o VTZ Start quando o encerramento é um erro (travamento), não quando você fecha de propósito.
 
 ## Se o VTZ Start trava ou fecha sozinho
-- O guardião reabre o app em cerca de 1 s. Depois de 3 falhas em 5 minutos, ele reabre em **modo seguro** (tema simples, sem mídia do usuário, tecla Windows ainda bloqueada). Depois de 8 falhas, ele desiste e a tecla Windows volta ao menu nativo.
+- O guardião reabre o app em cerca de 1 s. Depois de 3 falhas em 5 minutos, ele reabre em **modo seguro** (GIFs e efeitos pausados, suas configurações continuam intactas e salvas, tecla Windows ainda bloqueada). Depois de 8 falhas, ele desiste e a tecla Windows volta ao menu nativo.
 - Para forçar o modo seguro: `VTZStart.exe --safe`.
 - Se um tema quebrar a renderização, o menu volta automaticamente ao tema padrão.
 

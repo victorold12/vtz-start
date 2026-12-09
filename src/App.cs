@@ -14,14 +14,14 @@ using WF = System.Windows.Forms;
 [assembly: AssemblyProduct("VTZ Start")]
 [assembly: AssemblyCompany("VTZ")]
 [assembly: AssemblyDescription("Menu Iniciar personalizável para Windows 10")]
-[assembly: AssemblyVersion("1.0.2.0")]
-[assembly: AssemblyFileVersion("1.0.2.0")]
+[assembly: AssemblyVersion("1.0.3.0")]
+[assembly: AssemblyFileVersion("1.0.3.0")]
 
 namespace VTZStart
 {
     internal static class App
     {
-        public const string Version = "1.0.2";
+        public const string Version = "1.0.3";
 
         [STAThread]
         static int Main(string[] args)
@@ -116,13 +116,8 @@ namespace VTZStart
         {
             ui = Dispatcher.CurrentDispatcher;
             Cfg = ConfigStore.Load();
-            if (Safe)
-            {
-                // Safe mode: simple theme, no user media, no effects. The Windows key stays blocked.
-                var t = BuiltInThemes.Get("Midnight Black");
-                t.Profile.Name = Cfg.Theme.Profile.Name; t.Profile.Subtitle = "Modo seguro";
-                Cfg.Theme = t;
-            }
+            // Safe mode only turns animations and effects off at runtime (MenuContext.Performance).
+            // The user's configuration is never replaced, so everything edited in safe mode is saved too.
             FontManager.Reload();
             IconService.Init(ui);
             AppCatalog.Changed += () => ui.BeginInvoke(new Action(OnAppsChanged));
@@ -149,6 +144,8 @@ namespace VTZStart
                     ui.BeginInvoke(new Action(delegate { AudioVolume.Reset(); hooks.Start(); }));
             };
             SystemEvents.SessionEnding += delegate { ui.BeginInvoke(new Action(Exit)); };
+            // Shutdown / restart / log off: write everything to disk right now (the process may be killed next).
+            application.SessionEnding += delegate { FlushAll(); Guard.RequestStop(); };
 
             // Installed by the .msi: the installer already created the autostart entry, so keep it on.
             if (!Cfg.General.FirstRunDone && Elevation.RunKeyExists()) Cfg.General.Autostart = true;
@@ -157,7 +154,7 @@ namespace VTZStart
             ApplyAutostart();
 
             if (ConfigStore.RecoveredFromCorruption) Notify("Configuração recuperada", "O arquivo de configuração estava danificado e foi restaurado a partir do backup.");
-            if (Safe) Notify("VTZ Start em modo seguro", "Aberto em modo seguro após travamentos: GIFs e efeitos desligados. Bandeja → \"Reiniciar em modo normal\" para voltar.");
+            if (Safe) Notify("VTZ Start em modo seguro", "Aberto em modo seguro após travamentos: GIFs e efeitos pausados (suas configurações continuam salvas). Bandeja → \"Reiniciar em modo normal\" para voltar.");
             else if (!Cfg.General.FirstRunDone)
             {
                 Cfg.General.FirstRunDone = true; SaveSoon();
@@ -174,7 +171,7 @@ namespace VTZStart
             }
 
             // One-time question: administrator mode closes the last gap (Win over elevated windows).
-            if (!Safe && !Cfg.General.Elevated && !Cfg.General.ElevatedAsked)
+            if (!Safe && !Cfg.General.Elevated && !Cfg.General.ElevatedAsked && Environment.GetEnvironmentVariable("CI") != "true")
             {
                 var ask = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.5) };
                 ask.Tick += delegate { ask.Stop(); AskElevatedOnce(); };
@@ -208,8 +205,14 @@ namespace VTZStart
 
         public void SaveNow()
         {
-            if (Safe) return; // never persist the temporary safe-mode theme
             try { ConfigStore.Save(Cfg); } catch (Exception ex) { Log.Error("Falha ao salvar configuração", ex); }
+        }
+
+        /// <summary>Saves pending menu changes and any unsaved Studio edits immediately.</summary>
+        public void FlushAll()
+        {
+            try { if (studio != null) studio.FlushOnExit(); } catch (Exception ex) { Log.Error("Salvar Studio ao sair", ex); }
+            try { if (saveTimer != null) saveTimer.Stop(); SaveNow(); } catch { }
         }
 
         /// <summary>Studio "Salvar": replaces the live configuration.</summary>
@@ -435,7 +438,7 @@ namespace VTZStart
         {
             if (Exiting) return;
             Exiting = true;
-            try { if (saveTimer != null && saveTimer.IsEnabled) SaveNow(); } catch { }
+            FlushAll();
             try { if (hooks != null) hooks.Stop(); } catch { }
             try { if (tray != null) { tray.Visible = false; tray.Dispose(); } } catch { }
             try { if (studio != null) studio.Close(); } catch { }

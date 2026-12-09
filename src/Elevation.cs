@@ -180,6 +180,10 @@ namespace VTZStart
                         pid = other.Id;
                         continue;
                     }
+                    // Windows shutting down / logging off kills every process: that is not a crash.
+                    if (Native.GetSystemMetrics(0x2000) != 0) { Log.Info("Windows encerrando: guardião desligado."); return 0; }
+                    Thread.Sleep(1500);
+                    if (Native.GetSystemMetrics(0x2000) != 0 || stop.WaitOne(0)) return 0;
                     crashes.Add(DateTime.Now);
                     CrashLog.Record();
                     crashes.RemoveAll(t => (DateTime.Now - t).TotalSeconds > 300);

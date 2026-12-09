@@ -26,7 +26,7 @@ namespace VTZStart
         string committed; DateTime lastChange = DateTime.MinValue; bool dirty;
         string category = "Geral", selectedElement;
         StackPanel nav, props; ScrollViewer propsScroll; Viewbox previewBox; TextBlock status, titleTheme, propsTitle;
-        TextBox searchBox; Panel target; DispatcherTimer previewTimer;
+        TextBox searchBox; Panel target; DispatcherTimer previewTimer, autoSave;
         Border undoBtn, redoBtn;
 
         static readonly string BG = "#FF0B0E14", PANEL = "#FF11151E", PANEL2 = "#FF161C28", LINE = "#FF222A3A", TEXT = "#FFE8EEF8", TEXT2 = "#FF8B97AD", ACCENT = "#FF3B9EFF", FIELD = "#FF1A2130";
@@ -57,6 +57,9 @@ namespace VTZStart
             Content = BuildLayout();
             previewTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(70) };
             previewTimer.Tick += delegate { previewTimer.Stop(); RenderPreview(); };
+            // every change is saved on its own a moment after the last edit (survives restarts and updates)
+            autoSave = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1200) };
+            autoSave.Tick += delegate { autoSave.Stop(); if (dirty) Save(true); };
             PreviewKeyDown += OnKeys;
             Closing += OnClosing;
             Select(startCategory ?? "Geral");
@@ -229,11 +232,12 @@ namespace VTZStart
             dirty = true;
             UpdateStatus();
             SchedulePreview();
+            autoSave.Stop(); autoSave.Start();
         }
 
         void UpdateStatus()
         {
-            status.Text = dirty ? "\u25CF  Alterações não salvas" : "Tudo salvo";
+            status.Text = dirty ? "\u25CF  Salvando…" : "Tudo salvo";
             status.Foreground = Ui.B(dirty ? "#FFFFC46B" : TEXT2);
             titleTheme.Text = "Tema: " + cfg.Theme.Name;
             undoBtn.IsEnabled = undo.Count > 0; redoBtn.IsEnabled = redo.Count > 0;
@@ -258,16 +262,20 @@ namespace VTZStart
             cfg = Sanitizer.Fix(Json.Read<VtzConfig>(json));
             committed = json; dirty = true; lastChange = DateTime.MinValue;
             UpdateStatus(); RefreshProps(); SchedulePreview();
+            autoSave.Stop(); autoSave.Start();
         }
 
-        void Save()
+        void Save() { Save(false); }
+
+        void Save(bool auto)
         {
             try
             {
+                if (autoSave != null) autoSave.Stop();
                 app.Apply(cfg);
                 app.SetTrayVisible(cfg.General.Tray);
                 dirty = false; UpdateStatus();
-                status.Text = "Salvo às " + DateTime.Now.ToString("HH:mm:ss");
+                status.Text = (auto ? "Salvo automaticamente às " : "Salvo às ") + DateTime.Now.ToString("HH:mm:ss");
             }
             catch (Exception ex) { Log.Error("Salvar no Studio", ex); MessageBox.Show(this, "Não foi possível salvar: " + ex.Message, "VTZ Studio"); }
         }
@@ -283,10 +291,19 @@ namespace VTZStart
 
         void OnClosing(object s, System.ComponentModel.CancelEventArgs e)
         {
-            if (!dirty || app.Exiting) return;
-            var r = MessageBox.Show(this, "Salvar as alterações antes de fechar?", "VTZ Studio", MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
-            if (r == MessageBoxResult.Cancel) e.Cancel = true;
-            else if (r == MessageBoxResult.Yes) Save();
+            if (!dirty) return;
+            if (app.Exiting) FlushOnExit(); else Save(true);
+        }
+
+        /// <summary>Shutdown, update or exit: write unsaved edits straight to disk (no UI work).</summary>
+        public void FlushOnExit()
+        {
+            if (!dirty) return;
+            if (autoSave != null) autoSave.Stop();
+            app.Cfg = Sanitizer.Fix(Json.Clone(cfg));
+            ConfigStore.Save(app.Cfg);
+            dirty = false;
+            Log.Info("Alterações do Studio salvas ao sair");
         }
 
         // ================================================================ preview
@@ -1391,7 +1408,7 @@ namespace VTZStart
                 bool fav = cfg.User.FavoriteThemes.Contains(e.Name), current = e.Name == cfg.Theme.Name;
                 var actions = new List<object>
                 {
-                    "\uE768", (Action)delegate { Before(); cfg.Theme = Controller.Merge(cfg, entry.Data); Changed(); RefreshProps(); status.Text = "Tema aplicado na pré-visualização: clique em Salvar"; },
+                    "\uE768", (Action)delegate { Before(); cfg.Theme = Controller.Merge(cfg, entry.Data); Changed(); RefreshProps(); status.Text = "Tema aplicado"; },
                     fav ? "\uE735" : "\uE734", (Action)delegate { Before(); if (cfg.User.FavoriteThemes.Contains(entry.Name)) cfg.User.FavoriteThemes.Remove(entry.Name); else cfg.User.FavoriteThemes.Add(entry.Name); Changed(); RefreshProps(); },
                     "\uE8C8", (Action)delegate { var t = Json.Clone(entry.Data); t.Name = ThemeStore.UniqueName(entry.Name + " (cópia)"); ThemeStore.Save(t); RefreshProps(); },
                     "\uEDE1", (Action)delegate { ExportThemeData(entry.Data); },

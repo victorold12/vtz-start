@@ -7,6 +7,7 @@ namespace VTZStart
 {
     internal static class Native
     {
+        [DllImport("user32.dll")] public static extern int GetSystemMetrics(int index);
         public const int WH_KEYBOARD_LL = 13, WH_MOUSE_LL = 14;
         public const int WM_KEYDOWN = 0x100, WM_KEYUP = 0x101, WM_SYSKEYDOWN = 0x104, WM_SYSKEYUP = 0x105;
         public const int WM_LBUTTONDOWN = 0x201, WM_LBUTTONUP = 0x202, WM_QUIT = 0x12;
