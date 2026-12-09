@@ -73,6 +73,13 @@ namespace VTZStart
                 Launch = a => { HideMenu(false); Launcher.LaunchApp(a); },
                 OpenTarget = t => { HideMenu(false); Launcher.Open(t); },
                 Power = a => app.Power(a),
+                RunTool = (f, a, admin) =>
+                {
+                    HideMenu(false);
+                    if (f == "::desktop") Launcher.ToggleDesktop();
+                    else if (f.StartsWith("ms-settings:", StringComparison.OrdinalIgnoreCase)) Launcher.Open(f);
+                    else Launcher.RunTool(f, a, admin);
+                },
                 OpenStudio = cat => { HideMenu(true); app.OpenStudio(cat); },
                 ApplyTheme = n => app.ApplyTheme(n),
                 SaveUser = () => app.SaveSoon(),

@@ -23,14 +23,14 @@ using WF = System.Windows.Forms;
 [assembly: AssemblyTitle("Instalador do VTZ Start")]
 [assembly: AssemblyProduct("VTZ Start")]
 [assembly: AssemblyCompany("VTZ")]
-[assembly: AssemblyVersion("1.0.4.0")]
-[assembly: AssemblyFileVersion("1.0.4.0")]
+[assembly: AssemblyVersion("1.0.5.0")]
+[assembly: AssemblyFileVersion("1.0.5.0")]
 
 namespace VTZSetup
 {
     internal static class Program
     {
-        public const string Version = "1.0.4";
+        public const string Version = "1.0.5";
 
         [STAThread]
         static int Main(string[] args)
@@ -237,6 +237,8 @@ namespace VTZSetup
             Report(progress, 0.2, "Removendo inicialização e modo administrador…");
             Run("schtasks.exe", "/Delete /TN \"VTZ Start\" /F");
             try { using (var k = Registry.CurrentUser.OpenSubKey(RunKey, true)) if (k != null) k.DeleteValue("VTZStart", false); } catch { }
+            foreach (var cls in new[] { "*", "Directory" })
+                try { Registry.CurrentUser.DeleteSubKeyTree(@"Software\Classes\" + cls + @"\shell\VTZStartPin", false); } catch { }
             Report(progress, 0.35, "Removendo atalhos…");
             string menu = Environment.GetFolderPath(Environment.SpecialFolder.CommonPrograms);
             foreach (var n in ShortcutNames) { try { File.Delete(Path.Combine(menu, n)); } catch { } }

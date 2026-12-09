@@ -24,6 +24,7 @@ namespace VTZStart
         VtzConfig cfg;
         readonly Stack<string> undo = new Stack<string>(), redo = new Stack<string>();
         string committed; DateTime lastChange = DateTime.MinValue; bool dirty;
+        List<string> basePins = new List<string>(); // pins as they were when the Studio last synced with the menu
         string category = "Geral", selectedElement;
         StackPanel nav, props; ScrollViewer propsScroll; Viewbox previewBox; TextBlock status, titleTheme, propsTitle;
         TextBox searchBox; Panel target; DispatcherTimer previewTimer, autoSave;
@@ -43,6 +44,7 @@ namespace VTZStart
         {
             app = c;
             cfg = Sanitizer.Fix(Json.Clone(c.Cfg));
+            basePins = new List<string>(cfg.User.Pinned);
             committed = Json.Write(cfg);
             Title = "VTZ Studio";
             var wa = SystemParameters.WorkArea;
@@ -272,6 +274,7 @@ namespace VTZStart
             try
             {
                 if (autoSave != null) autoSave.Stop();
+                SyncLiveUserData();
                 app.Apply(cfg);
                 app.SetTrayVisible(cfg.General.Tray);
                 dirty = false; UpdateStatus();
@@ -295,11 +298,25 @@ namespace VTZStart
             if (app.Exiting) FlushOnExit(); else Save(true);
         }
 
+        /// <summary>
+        /// Things changed outside the Studio while it is open (pinned from the menu or from Explorer, recent apps)
+        /// must not be overwritten by the Studio's older copy.
+        /// </summary>
+        void SyncLiveUserData()
+        {
+            var live = app.Cfg.User;
+            if (cfg.User.Pinned.SequenceEqual(basePins, StringComparer.OrdinalIgnoreCase)) cfg.User.Pinned = new List<string>(live.Pinned);
+            cfg.User.Recent = live.Recent; cfg.User.Uses = live.Uses;
+            if (live.PinnedInitialized) cfg.User.PinnedInitialized = true;
+            basePins = new List<string>(cfg.User.Pinned);
+        }
+
         /// <summary>Shutdown, update or exit: write unsaved edits straight to disk (no UI work).</summary>
         public void FlushOnExit()
         {
             if (!dirty) return;
             if (autoSave != null) autoSave.Stop();
+            SyncLiveUserData();
             app.Cfg = Sanitizer.Fix(Json.Clone(cfg));
             ConfigStore.Save(app.Cfg);
             dirty = false;
@@ -793,6 +810,9 @@ namespace VTZStart
             Toggle("Ctrl+Esc também abre o VTZ Start (desligado: Ctrl+Esc abre o menu nativo)", () => G.BlockCtrlEsc, v => G.BlockCtrlEsc = v);
             AddNote("O menu nativo não é removido: ele abre com Ctrl+Esc, pela bandeja → \"Abrir menu nativo do Windows\" ou quando o VTZ Start não está rodando. Com o bloqueio ligado, a tecla Windows sozinha nunca o abre, em nenhum estado do VTZ Start. Win+E, Win+R, Win+D e as outras combinações continuam funcionando.");
             Buttons("Abrir menu nativo agora", (Action)delegate { InputHooks.OpenNativeMenu(); });
+            Section("Fixar pelo botão direito do Windows");
+            Toggle("Mostrar \"Fixar no VTZ Start\" ao clicar com o botão direito em arquivos, atalhos, programas e pastas", () => G.ExplorerPin, v => G.ExplorerPin = v);
+            AddNote("No Windows 11 a opção fica em \"Mostrar mais opções\" (ou Shift+F10). Dentro do menu também dá para arrastar um app de \"Todos os apps\" ou da pesquisa até \"Início\" e soltar na grade de fixados.");
             Section("Barra de tarefas do Windows");
             Toggle("Ocultar a barra de tarefas (não aparece nem ao encostar o mouse embaixo)", () => G.HideTaskbar, v => G.HideTaskbar = v);
             AddNote("A barra fica escondida enquanto o VTZ Start estiver aberto e as janelas maximizadas usam a tela inteira. Ela volta sozinha ao desligar esta opção, ao sair do VTZ Start ou com restaurar-menu-nativo.bat. Com ela oculta, o ícone da bandeja some junto: abra o VTZ Start pela tecla Windows ou Ctrl+Alt+Espaço. Se o MyDockFinder também estiver ocultando a barra, deixe só um dos dois fazendo isso.");
@@ -1144,6 +1164,14 @@ namespace VTZStart
                     "\uE70D", (Action)delegate { if (idx < pins.Count - 1) { Before(); pins.RemoveAt(idx); pins.Insert(idx + 1, id); Changed(); RefreshProps(); } },
                     "\uE711", (Action)delegate { Before(); pins.RemoveAt(idx); Changed(); RefreshProps(); }));
             }
+            Buttons("Adicionar arquivo, atalho ou programa…", (Action)delegate
+            {
+                var dlg = new OpenFileDialog { Title = "Fixar no VTZ Start", Filter = "Programas e atalhos|*.exe;*.lnk;*.url;*.bat;*.cmd;*.msc|Todos os arquivos|*.*", Multiselect = true };
+                if (dlg.ShowDialog(this) != true) return;
+                Before();
+                foreach (var f in dlg.FileNames) { var id = AppCatalog.IdForPath(f); if (id != null && !cfg.User.Pinned.Contains(id)) cfg.User.Pinned.Add(id); }
+                Changed(); RefreshProps();
+            });
             Buttons("Adicionar app…", (Action)AddPinnedDialog, "Restaurar fixados padrão", (Action)delegate { Before(); cfg.User.Pinned = Search.DefaultPins(); Changed(); RefreshProps(); });
 
             Section("Apps ocultos");

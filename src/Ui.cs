@@ -207,18 +207,23 @@ namespace VTZStart
 
         public static Popup Show(UIElement anchor, IEnumerable<Item> items, string bg, string fg, string hover)
         {
+            return Show(anchor, items, bg, fg, hover, false);
+        }
+
+        public static Popup Show(UIElement anchor, IEnumerable<Item> items, string bg, string fg, string hover, bool compact)
+        {
             var panel = new StackPanel { MinWidth = 220 };
             var popup = new Popup { AllowsTransparency = true, StaysOpen = false, Placement = PlacementMode.MousePoint, PlacementTarget = anchor, PopupAnimation = PopupAnimation.Fade };
             foreach (var it in items)
             {
-                if (it.Separator) { panel.Children.Add(new Border { Height = 1, Margin = new Thickness(8, 4, 8, 4), Background = Ui.B("#22FFFFFF") }); continue; }
+                if (it.Separator) { panel.Children.Add(new Border { Height = 1, Margin = new Thickness(8, compact ? 3 : 4, 8, compact ? 3 : 4), Background = Ui.B("#22FFFFFF") }); continue; }
                 var row = new Grid { Margin = new Thickness(0) };
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(32) });
                 row.ColumnDefinitions.Add(new ColumnDefinition());
                 var fgB = it.Danger ? Ui.B("#FFFF8A8A") : Ui.B(fg);
                 if (!string.IsNullOrEmpty(it.Glyph)) row.Children.Add(Ui.Glyph(it.Glyph, 14, fgB));
                 var t = Ui.Label(it.Text, 13.5, fgB, FontWeights.Normal); Grid.SetColumn(t, 1); row.Children.Add(t);
-                var b = new Border { Child = row, Padding = new Thickness(6, 8, 14, 8), CornerRadius = new CornerRadius(8), Background = Brushes.Transparent, Cursor = Cursors.Hand };
+                var b = new Border { Child = row, Padding = compact ? new Thickness(6, 5, 14, 5) : new Thickness(6, 8, 14, 8), CornerRadius = new CornerRadius(8), Background = Brushes.Transparent, Cursor = Cursors.Hand };
                 var hoverB = Ui.B(hover);
                 b.MouseEnter += delegate { b.Background = hoverB; };
                 b.MouseLeave += delegate { b.Background = Brushes.Transparent; };
@@ -226,9 +231,11 @@ namespace VTZStart
                 b.MouseLeftButtonUp += delegate { popup.IsOpen = false; if (act != null) act(); };
                 panel.Children.Add(b);
             }
+            // long menus scroll instead of running off the screen
+            var scroller = new ScrollViewer { Content = panel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, MaxHeight = Math.Max(240, SystemParameters.WorkArea.Height - 60), Focusable = false };
             popup.Child = new Border
             {
-                Child = panel, Background = Ui.B(bg), BorderBrush = Ui.B("#2AFFFFFF"), BorderThickness = new Thickness(1),
+                Child = scroller, Background = Ui.B(bg), BorderBrush = Ui.B("#2AFFFFFF"), BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(12), Padding = new Thickness(6), Margin = new Thickness(12),
                 Effect = Ui.Shadow(Colors.Black, 18, 4, 0.5)
             };

@@ -29,6 +29,7 @@ namespace VTZStart
         public Action<AppEntry> Launch;
         public Action<string> OpenTarget;
         public Action<string> Power;
+        public Action<string, string, bool> RunTool;  // file, args, as admin (logo menu)
         public Action<string> OpenStudio;      // category to open
         public Action<string> ApplyTheme;
         public Action SaveUser;                // persist pinned/hidden/icon changes
@@ -542,7 +543,9 @@ namespace VTZStart
         {
             if (sidebarPanel == null) return;
             sidebarPanel.Children.Clear();
-            sidebarPanel.Children.Add(Nav("\uE80F", "Início", view == "home", delegate { ShowView("home"); }));
+            var homeNav = Nav("\uE80F", "Início", view == "home", delegate { ShowView("home"); });
+            SpringLoad(homeNav, "home");
+            sidebarPanel.Children.Add(homeNav);
             sidebarPanel.Children.Add(Nav("\uE71D", "Meus Apps", view == "apps", delegate { ShowView("apps"); }));
             if (cfg.User.Recent.Count > 0) sidebarPanel.Children.Add(Nav("\uE81C", "Recentes", view == "recent", delegate { ShowView("recent"); }));
             if (T.Layout.ShowLibraries)
@@ -594,6 +597,7 @@ namespace VTZStart
             mainLinkText = Ui.Label("Todos os apps  ›", 14.5, accent, FontWeights.Normal);
             mainLink = new Border { Child = mainLinkText, HorizontalAlignment = HorizontalAlignment.Right, Cursor = Cursors.Hand, Background = Brushes.Transparent, Padding = new Thickness(8, 2, 4, 2) };
             if (!ctx.Edit) mainLink.MouseLeftButtonUp += delegate { ShowView(view == "home" ? "apps" : "home"); };
+            SpringLoad(mainLink, "home");
             head.Children.Add(mainLink);
             if (!T.Layout.ShowPinnedHeader) head.Visibility = Visibility.Collapsed;
             g.Children.Add(head);
@@ -644,7 +648,7 @@ namespace VTZStart
                     if (a == null || cfg.User.Hidden.Contains(a.Id)) continue;
                     var when = new DateTime(r.Ticks);
                     string sub = when.Date == DateTime.Today ? "Hoje, " + when.ToString("HH:mm") : when.ToString("dd/MM, HH:mm");
-                    rows.Add(new Row { Name = a.Name, Sub = sub, IsApp = true, Parsing = a.Id, Override = IconOverride(a), IconSize = T.Apps.ListIconSize, RowHeight = T.Apps.ListIconSize + 18, FontSize = 14.5, Payload = a });
+                    rows.Add(new Row { Name = a.Name, Sub = sub, IsApp = !AppCatalog.IsFile(a.Id), Parsing = IconParsing(a), Override = IconOverride(a), IconSize = T.Apps.ListIconSize, RowHeight = T.Apps.ListIconSize + 18, FontSize = 14.5, Payload = a });
                 }
                 SetList(rows, "Recentes", "\uE81C");
             }
@@ -679,6 +683,33 @@ namespace VTZStart
             string header = "<DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>" +
                 "<TextBlock Text='{Binding Name}' FontSize='{Binding FontSize}' FontWeight='SemiBold' Foreground='" + T.Layout.AccentColor + "' Margin='10,10,0,4'/></DataTemplate>";
             lb.ItemTemplateSelector = new RowSelector { Item = Ui.ParseXaml<DataTemplate>(item), Header = Ui.ParseXaml<DataTemplate>(header) };
+            // drag an app (or a file from the search) out of the list onto "Início" / the pinned grid to pin it
+            Point? dragStart = null; Row dragRow = null;
+            lb.PreviewMouseLeftButtonDown += (s, e) =>
+            {
+                dragStart = null; dragRow = null;
+                if (ctx.Edit) return;
+                var c = ItemsControl.ContainerFromElement(lb, e.OriginalSource as DependencyObject) as ListBoxItem;
+                if (c != null && c.DataContext is Row) { dragStart = e.GetPosition(lb); dragRow = (Row)c.DataContext; }
+            };
+            lb.PreviewMouseMove += (s, e) =>
+            {
+                if (e.LeftButton != MouseButtonState.Pressed || !dragStart.HasValue || dragRow == null) return;
+                var p = e.GetPosition(lb);
+                if (Math.Abs(p.X - dragStart.Value.X) + Math.Abs(p.Y - dragStart.Value.Y) < 10) return;
+                dragStart = null;
+                string id = null;
+                if (dragRow.Payload is AppEntry) id = ((AppEntry)dragRow.Payload).Id;
+                else if (dragRow.Payload is SearchResult)
+                {
+                    var sr = (SearchResult)dragRow.Payload;
+                    if (sr.App != null) id = sr.App.Id;
+                    else if (!string.IsNullOrEmpty(sr.Target)) id = AppCatalog.IdForPath(sr.Target);
+                }
+                dragRow = null;
+                if (id == null) return;
+                try { DragDrop.DoDragDrop(lb, new DataObject("vtz-app", id), DragDropEffects.Move | DragDropEffects.Link); } catch { }
+            };
             lb.PreviewMouseLeftButtonUp += (s, e) =>
             {
                 if (ctx.Edit) return;
@@ -737,11 +768,17 @@ namespace VTZStart
             var pins = cfg.User.Pinned.Select(id => AppCatalog.Find(id)).Where(a => a != null && !hidden.Contains(a.Id)).ToList();
             if (pins.Count == 0)
             {
-                return new TextBlock
+                var empty = new Border
                 {
-                    Text = AppCatalog.Apps.Count == 0 ? "Carregando aplicativos…" : "Nenhum app fixado.\nAbra \"Todos os apps\" e clique com o botão direito em um app para fixá-lo.",
-                    Foreground = text2, FontSize = 14, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(8, 12, 8, 0)
+                    Background = Brushes.Transparent, MinHeight = 150, AllowDrop = !ctx.Edit, CornerRadius = new CornerRadius(12),
+                    Child = new TextBlock
+                    {
+                        Text = AppCatalog.Apps.Count == 0 && cfg.User.Pinned.Count > 0 ? "Carregando aplicativos…" : "Nenhum app fixado.\nArraste um app de \"Todos os apps\" (ou da pesquisa) para cá, ou clique com o botão direito em qualquer app, atalho ou arquivo → \"Fixar no VTZ Start\".",
+                        Foreground = text2, FontSize = 14, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(8, 12, 8, 0)
+                    }
                 };
+                WirePinDrop(empty, -1);
+                return empty;
             }
             Panel panel;
             if (T.Apps.PinnedStyle == "list") panel = new StackPanel();
@@ -749,11 +786,122 @@ namespace VTZStart
             foreach (var a in pins) panel.Children.Add(T.Apps.PinnedStyle == "list" ? PinRow(a) : Tile(a));
             KeyboardNavigation.SetDirectionalNavigation(panel, KeyboardNavigationMode.Cycle);
             var sv = new ScrollViewer { Content = panel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false, VerticalAlignment = VerticalAlignment.Top };
+            // dropping on the free area of the grid pins at the end
+            panel.Background = Brushes.Transparent; sv.Background = Brushes.Transparent; sv.AllowDrop = !ctx.Edit;
+            WirePinDrop(sv, -1);
             // "Linhas visíveis": extra pins scroll instead of pushing the widgets away
             var A = T.Apps;
             double rowH = A.PinnedStyle == "list" ? A.ListIconSize + 18 : A.IconSize + 18 + 14 + A.Spacing + (A.ShowLabels ? A.LabelSize * 2.75 + 7 : 0);
             sv.MaxHeight = A.Rows * rowH + 2;
             return sv;
+        }
+
+        static string IconParsing(AppEntry a) { return AppCatalog.IsFile(a.Id) ? a.Path : a.Id; }
+
+        static bool HasPinData(IDataObject d) { return d.GetDataPresent("vtz-app") || d.GetDataPresent(DataFormats.FileDrop); }
+
+        static List<string> PinIdsFrom(IDataObject d)
+        {
+            var ids = new List<string>();
+            var app = d.GetData("vtz-app") as string;
+            if (!string.IsNullOrEmpty(app)) ids.Add(app);
+            else if (d.GetDataPresent(DataFormats.FileDrop))
+            {
+                var files = d.GetData(DataFormats.FileDrop) as string[];
+                if (files != null) foreach (var f in files.Take(40)) { var id = AppCatalog.IdForPath(f); if (id != null) ids.Add(id); }
+            }
+            return ids;
+        }
+
+        /// <summary>Pins (or moves) the dropped items; index -1 = at the end, otherwise before that pin.</summary>
+        void PinAt(List<string> ids, string beforeId)
+        {
+            if (ids.Count == 0) return;
+            var pins = cfg.User.Pinned;
+            foreach (var id in ids)
+            {
+                if (beforeId != null && string.Equals(id, beforeId, StringComparison.OrdinalIgnoreCase)) continue;
+                int from = pins.FindIndex(x => string.Equals(x, id, StringComparison.OrdinalIgnoreCase));
+                if (from >= 0) pins.RemoveAt(from);
+                int target = beforeId == null ? -1 : pins.FindIndex(x => string.Equals(x, beforeId, StringComparison.OrdinalIgnoreCase));
+                if (target < 0) pins.Add(id); else pins.Insert(Math.Min(target, pins.Count), id);
+            }
+            ctx.SaveUser();
+            ShowView("home");
+        }
+
+        void WirePinDrop(FrameworkElement el, int position)
+        {
+            if (ctx.Edit) return;
+            el.DragOver += (s, e) => { if (e.Handled) return; e.Effects = HasPinData(e.Data) ? (e.Data.GetDataPresent("vtz-app") ? DragDropEffects.Move : DragDropEffects.Link) : DragDropEffects.None; e.Handled = true; };
+            el.Drop += (s, e) => { if (e.Handled) return; e.Handled = true; PinAt(PinIdsFrom(e.Data), null); };
+        }
+
+        /// <summary>Hovering a drag over "Início" (or the Voltar link) jumps to the pinned grid so it can be dropped there.</summary>
+        void SpringLoad(FrameworkElement el, string target)
+        {
+            if (ctx.Edit) return;
+            el.AllowDrop = true;
+            DispatcherTimer t = null;
+            el.DragEnter += (s, e) =>
+            {
+                if (!HasPinData(e.Data) || view == target) return;
+                if (t != null) t.Stop();
+                t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(380) };
+                t.Tick += delegate { t.Stop(); if (view != target) ShowView(target); };
+                t.Start();
+            };
+            el.DragLeave += delegate { if (t != null) t.Stop(); };
+            el.DragOver += (s, e) => { e.Effects = HasPinData(e.Data) ? DragDropEffects.Move : DragDropEffects.None; e.Handled = true; };
+            el.Drop += (s, e) => { if (t != null) t.Stop(); e.Handled = true; PinAt(PinIdsFrom(e.Data), null); };
+        }
+
+        // ------------------------------------------------------------------ logo menu (like right-clicking Start / Win+X)
+        void SystemMenu(UIElement anchor)
+        {
+            Action<string, string, bool> run = (f, a, adm) => { if (ctx.RunTool != null) ctx.RunTool(f, a, adm); };
+            string sys = Environment.GetFolderPath(Environment.SpecialFolder.System);
+            string ps = System.IO.Path.Combine(sys, @"WindowsPowerShell\v1.0\powershell.exe"), cmd = System.IO.Path.Combine(sys, "cmd.exe");
+            string wt = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Microsoft\WindowsApps\wt.exe");
+            var items = new List<PopupMenu.Item>
+            {
+                new PopupMenu.Item("\uE71D", "Aplicativos e recursos", delegate { run("ms-settings:appsfeatures", null, false); }),
+                new PopupMenu.Item("\uE945", "Opções de energia", delegate { run("ms-settings:powersleep", null, false); }),
+                new PopupMenu.Item("\uE7C3", "Visualizador de eventos", delegate { run(System.IO.Path.Combine(sys, "eventvwr.msc"), null, false); }),
+                new PopupMenu.Item("\uE7F8", "Sistema", delegate { run("ms-settings:about", null, false); }),
+                new PopupMenu.Item("\uE772", "Gerenciador de dispositivos", delegate { run(System.IO.Path.Combine(sys, "devmgmt.msc"), null, false); }),
+                new PopupMenu.Item("\uE968", "Conexões de rede", delegate { run(System.IO.Path.Combine(sys, "control.exe"), "ncpa.cpl", false); }),
+                new PopupMenu.Item("\uEDA2", "Gerenciamento de disco", delegate { run(System.IO.Path.Combine(sys, "diskmgmt.msc"), null, true); }),
+                new PopupMenu.Item("\uE977", "Gerenciamento do computador", delegate { run(System.IO.Path.Combine(sys, "compmgmt.msc"), null, true); }),
+                PopupMenu.Item.Sep(),
+            };
+            if (File.Exists(wt))
+            {
+                items.Add(new PopupMenu.Item("\uE756", "Terminal", delegate { run(wt, null, false); }));
+                items.Add(new PopupMenu.Item("\uE7EF", "Terminal (Admin)", delegate { run(wt, null, true); }));
+            }
+            items.Add(new PopupMenu.Item("\uE756", "Windows PowerShell", delegate { run(ps, null, false); }));
+            items.Add(new PopupMenu.Item("\uE7EF", "Windows PowerShell (Admin)", delegate { run(ps, null, true); }));
+            items.Add(new PopupMenu.Item("\uE756", "Prompt de Comando", delegate { run(cmd, null, false); }));
+            items.Add(new PopupMenu.Item("\uE7EF", "Prompt de Comando (Admin)", delegate { run(cmd, null, true); }));
+            items.Add(PopupMenu.Item.Sep());
+            items.Add(new PopupMenu.Item("\uE9D9", "Gerenciador de Tarefas", delegate { run(System.IO.Path.Combine(sys, "taskmgr.exe"), null, false); }));
+            items.Add(new PopupMenu.Item("\uE713", "Configurações", delegate { run("ms-settings:", null, false); }));
+            items.Add(new PopupMenu.Item("\uE80F", "Painel de controle", delegate { run(System.IO.Path.Combine(sys, "control.exe"), null, false); }));
+            items.Add(new PopupMenu.Item("\uE767", "Painel de controle de som", delegate { run(System.IO.Path.Combine(sys, "control.exe"), "mmsys.cpl", false); }));
+            items.Add(new PopupMenu.Item("\uE995", "Mixer de volume", delegate { run(System.IO.Path.Combine(sys, "SndVol.exe"), null, false); }));
+            items.Add(new PopupMenu.Item("\uEC50", "Explorador de Arquivos", delegate { run(System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"), null, false); }));
+            items.Add(new PopupMenu.Item("\uE721", "Pesquisar", delegate { if (search != null) search.Focus(); }));
+            items.Add(new PopupMenu.Item("\uE7C4", "Executar", delegate { run(System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"), "shell:::{2559a1f3-21d7-11d4-bdaf-00c04f60b9f0}", false); }));
+            items.Add(PopupMenu.Item.Sep());
+            items.Add(new PopupMenu.Item("\uE72E", "Bloquear", delegate { ctx.Power("lock"); }));
+            items.Add(new PopupMenu.Item("\uF3B1", "Sair (encerrar sessão)", delegate { ctx.Power("logoff"); }));
+            items.Add(new PopupMenu.Item("\uE708", "Suspender", delegate { ctx.Power("sleep"); }));
+            items.Add(new PopupMenu.Item("\uE72C", "Reiniciar", delegate { ctx.Power("restart"); }));
+            items.Add(new PopupMenu.Item("\uE7E8", "Desligar", delegate { ctx.Power("shutdown"); }) { Danger = true });
+            items.Add(PopupMenu.Item.Sep());
+            items.Add(new PopupMenu.Item("\uE7F4", "Área de trabalho", delegate { run("::desktop", null, false); }));
+            PopupMenu.Show(anchor, items, "#F2161B26", T.Layout.TextColor, "#22FFFFFF", true);
         }
 
         void FocusFirstTile()
@@ -778,7 +926,7 @@ namespace VTZStart
             var scale = new ScaleTransform(1, 1); plate.RenderTransform = scale;
             var img = new Image { Width = A.IconSize, Height = A.IconSize, Stretch = Stretch.Uniform };
             RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
-            IconService.Request(a.Id, true, AsyncIcon.IconBucket(A.IconSize), IconOverride(a), delegate(ImageSource s) { img.Source = s; });
+            IconService.Request(IconParsing(a), !AppCatalog.IsFile(a.Id), AsyncIcon.IconBucket(A.IconSize), IconOverride(a), delegate(ImageSource s) { img.Source = s; });
             plate.Child = img; sp.Children.Add(plate);
             if (A.ShowLabels)
                 sp.Children.Add(new TextBlock
@@ -800,7 +948,7 @@ namespace VTZStart
             g.ColumnDefinitions.Add(new ColumnDefinition());
             var img = new Image { Width = A.ListIconSize, Height = A.ListIconSize, Margin = new Thickness(8, 0, 14, 0) };
             RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
-            IconService.Request(a.Id, true, AsyncIcon.IconBucket(A.ListIconSize), IconOverride(a), delegate(ImageSource s) { img.Source = s; });
+            IconService.Request(IconParsing(a), !AppCatalog.IsFile(a.Id), AsyncIcon.IconBucket(A.ListIconSize), IconOverride(a), delegate(ImageSource s) { img.Source = s; });
             g.Children.Add(img);
             var t = Ui.Label(a.Name, 14.5, Ui.B(A.LabelColor), FontWeights.Normal); Grid.SetColumn(t, 1); g.Children.Add(t);
             var row = new Border { Child = g, CornerRadius = new CornerRadius(10), Background = Brushes.Transparent, Cursor = Cursors.Hand, Focusable = true, AllowDrop = true, Margin = new Thickness(0, 1, 0, 1) };
@@ -861,23 +1009,25 @@ namespace VTZStart
                 down = null;
             };
             tile.MouseRightButtonUp += (s, e) => { if (!ctx.Edit) { AppMenu(a, tile); e.Handled = true; } };
-            tile.DragOver += (s, e) => { e.Effects = e.Data.GetDataPresent("vtz-app") ? DragDropEffects.Move : DragDropEffects.None; tile.Background = hover; e.Handled = true; };
+            tile.DragOver += (s, e) => { e.Effects = HasPinData(e.Data) ? (e.Data.GetDataPresent("vtz-app") ? DragDropEffects.Move : DragDropEffects.Link) : DragDropEffects.None; tile.Background = hover; e.Handled = true; };
             tile.DragLeave += delegate { tile.Background = Brushes.Transparent; };
             tile.Drop += (s, e) =>
             {
                 tile.Background = Brushes.Transparent;
-                var src = e.Data.GetData("vtz-app") as string;
-                if (string.IsNullOrEmpty(src) || src == a.Id) return;
-                var pins = cfg.User.Pinned;
-                int from = pins.FindIndex(x => string.Equals(x, src, StringComparison.OrdinalIgnoreCase));
-                int to = pins.FindIndex(x => string.Equals(x, a.Id, StringComparison.OrdinalIgnoreCase));
-                if (to < 0) return;
-                if (from >= 0) pins.RemoveAt(from); else from = int.MaxValue;
-                to = pins.FindIndex(x => string.Equals(x, a.Id, StringComparison.OrdinalIgnoreCase));
-                pins.Insert(from <= to ? to + 1 : to, src);
-                ctx.SaveUser();
-                ShowView("home");
                 e.Handled = true;
+                var ids = PinIdsFrom(e.Data);
+                if (ids.Count == 0 || (ids.Count == 1 && string.Equals(ids[0], a.Id, StringComparison.OrdinalIgnoreCase))) return;
+                var pins = cfg.User.Pinned;
+                int from = pins.FindIndex(x => string.Equals(x, ids[0], StringComparison.OrdinalIgnoreCase));
+                int to = pins.FindIndex(x => string.Equals(x, a.Id, StringComparison.OrdinalIgnoreCase));
+                if (to < 0) { PinAt(ids, null); return; }
+                // dragging forward lands after the tile, dragging backward (or from outside) lands before it
+                if (from >= 0 && from < to)
+                {
+                    string next = to + 1 < pins.Count ? pins[to + 1] : null;
+                    PinAt(ids, next);
+                }
+                else PinAt(ids, a.Id);
             };
         }
 
@@ -1198,6 +1348,19 @@ namespace VTZStart
                 brand.Children.Add(mark);
                 brand.Children.Add(Ui.Label("VTZ Start", 15, text, FontWeights.SemiBold));
                 brand.Children.Add(new Border { Margin = new Thickness(12, 0, 0, 0), Padding = new Thickness(9, 2, 9, 3), CornerRadius = new CornerRadius(9), Background = Ui.B("#1AFFFFFF"), Child = Ui.Label("v" + App.Version, 12, text2, FontWeights.Normal) });
+                if (!ctx.Edit)
+                {
+                    // the logo works like right-clicking the Start button: system tools, terminals, power
+                    var markHit = new Border { Child = mark, Background = Brushes.Transparent, Cursor = Cursors.Hand, CornerRadius = new CornerRadius(6), Padding = new Thickness(4), Margin = new Thickness(-4, -4, 8, -4), ToolTip = "Ferramentas do sistema (clique ou botão direito)" };
+                    mark.Margin = new Thickness(0);
+                    brand.Children.Remove(mark); brand.Children.Insert(0, markHit);
+                    markHit.MouseEnter += delegate { markHit.Background = hover; };
+                    markHit.MouseLeave += delegate { markHit.Background = Brushes.Transparent; };
+                    MouseButtonEventHandler open = (s, e) => { e.Handled = true; markHit.Background = Brushes.Transparent; SystemMenu(markHit); };
+                    markHit.MouseLeftButtonUp += open;
+                    markHit.MouseRightButtonUp += open;
+                    brand.MouseRightButtonUp += (s, e) => { if (!e.Handled) { e.Handled = true; SystemMenu(brand); } };
+                }
                 inner.Children.Add(brand);
                 if (side) { var sep = new Border { Width = 1, Background = Ui.B("#14FFFFFF"), Margin = new Thickness(L.Spacing, 2, L.Spacing, 2) }; Grid.SetColumn(sep, 1); inner.Children.Add(sep); }
             }

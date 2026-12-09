@@ -1,5 +1,6 @@
 // VTZ Start - entry point, single instance, tray icon, safe mode, autostart and the controller that ties it together.
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -14,14 +15,14 @@ using WF = System.Windows.Forms;
 [assembly: AssemblyProduct("VTZ Start")]
 [assembly: AssemblyCompany("VTZ")]
 [assembly: AssemblyDescription("Menu Iniciar personalizável para Windows 10")]
-[assembly: AssemblyVersion("1.0.4.0")]
-[assembly: AssemblyFileVersion("1.0.4.0")]
+[assembly: AssemblyVersion("1.0.5.0")]
+[assembly: AssemblyFileVersion("1.0.5.0")]
 
 namespace VTZStart
 {
     internal static class App
     {
-        public const string Version = "1.0.4";
+        public const string Version = "1.0.5";
 
         [STAThread]
         static int Main(string[] args)
@@ -32,9 +33,20 @@ namespace VTZStart
             if (args.Contains("--restore-taskbar")) { TaskbarHider.Restore(); return 0; }
             if (args.Length >= 2 && args[0] == "--guard") { int gp; return int.TryParse(args[1], out gp) ? Guard.Run(gp) : 0; }
             bool silent = args.Contains("--autostart") || args.Contains("--restarted");
+            // "Fixar no VTZ Start" (Explorer right-click): queue the path; the running instance picks it up.
+            int pinAt = Array.IndexOf(args, "--pin");
+            if (pinAt >= 0)
+            {
+                if (pinAt + 1 < args.Length) PinQueue.Add(args[pinAt + 1]);
+                silent = true;
+            }
 
             bool created;
-            using (var mutex = new Mutex(true, "Local\\VTZStart.Singleton", out created))
+            Mutex single;
+            // an instance running as administrator owns the mutex: a normal process cannot even open it
+            try { single = new Mutex(true, "Local\\VTZStart.Singleton", out created); }
+            catch (UnauthorizedAccessException) { single = null; created = false; }
+            using (var mutex = single)
             {
                 if (!created)
                 {
@@ -69,6 +81,39 @@ namespace VTZStart
                 Log.Info("Encerrado normalmente.");
             }
             return 0;
+        }
+    }
+
+    /// <summary>Paths waiting to be pinned (Data\pin-queue.txt), written by "--pin" and read by the running instance.</summary>
+    internal static class PinQueue
+    {
+        public static string File_ { get { return Path.Combine(Paths.Data, "pin-queue.txt"); } }
+
+        public static void Add(string path)
+        {
+            for (int i = 0; i < 20; i++)
+            {
+                try { File.AppendAllText(File_, path + "\r\n", System.Text.Encoding.UTF8); return; }
+                catch (IOException) { Thread.Sleep(50); }
+                catch { return; }
+            }
+        }
+
+        public static List<string> Take()
+        {
+            for (int i = 0; i < 20; i++)
+            {
+                try
+                {
+                    if (!File.Exists(File_)) return new List<string>();
+                    var lines = File.ReadAllLines(File_, System.Text.Encoding.UTF8).Select(l => l.Trim()).Where(l => l.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                    File.Delete(File_);
+                    return lines;
+                }
+                catch (IOException) { Thread.Sleep(50); }
+                catch { break; }
+            }
+            return new List<string>();
         }
     }
 
@@ -155,6 +200,8 @@ namespace VTZStart
             BuildTray();
             ListenForSignals();
             ApplyAutostart();
+            ApplyShellMenu();
+            WatchPinQueue();
 
             if (ConfigStore.RecoveredFromCorruption) Notify("Configuração recuperada", "O arquivo de configuração estava danificado e foi restaurado a partir do backup.");
             if (Safe) Notify("VTZ Start em modo seguro", "Aberto em modo seguro após travamentos: GIFs e efeitos pausados (suas configurações continuam salvas). Bandeja → \"Reiniciar em modo normal\" para voltar.");
@@ -224,6 +271,7 @@ namespace VTZStart
             Cfg = Sanitizer.Fix(Json.Clone(next));
             ApplyHookSettings();
             ApplyAutostart();
+            ApplyShellMenu();
             if (Cfg.General.Guard) Guard.Launch(); else Guard.RequestStop();
             TaskbarHider.Apply(Cfg.General.HideTaskbar);
             menu.Rebuild();
@@ -369,6 +417,72 @@ namespace VTZStart
                 }
             });
             t.IsBackground = true; t.Start();
+        }
+
+        // ----------------------------------------------------------- "Fixar no VTZ Start" (Explorer right-click)
+        static readonly string[] PinClasses = { "*", "Directory" };
+        public const string PinVerb = "VTZStartPin";
+
+        void ApplyShellMenu()
+        {
+            if (Safe) return;
+            string exe = Process.GetCurrentProcess().MainModule.FileName;
+            foreach (var cls in PinClasses)
+            {
+                string key = @"Software\Classes\" + cls + @"\shell\" + PinVerb;
+                try
+                {
+                    if (Cfg.General.ExplorerPin)
+                    {
+                        using (var k = Registry.CurrentUser.CreateSubKey(key))
+                        {
+                            k.SetValue("", "Fixar no VTZ Start");
+                            k.SetValue("Icon", "\"" + exe + "\",0");
+                            k.SetValue("MultiSelectModel", "Player");
+                        }
+                        using (var c = Registry.CurrentUser.CreateSubKey(key + @"\command"))
+                            c.SetValue("", "\"" + exe + "\" --pin \"%1\"");
+                    }
+                    else Registry.CurrentUser.DeleteSubKeyTree(key, false);
+                }
+                catch (Exception ex) { Log.Error("Menu do botão direito", ex); }
+            }
+        }
+
+        FileSystemWatcher pinWatcher;
+        DispatcherTimer pinTimer;
+
+        void WatchPinQueue()
+        {
+            pinTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
+            pinTimer.Tick += delegate { pinTimer.Stop(); ProcessPinQueue(); };
+            try
+            {
+                pinWatcher = new FileSystemWatcher(Paths.Data, "pin-queue.txt") { NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName | NotifyFilters.Size };
+                FileSystemEventHandler h = (s, e) => ui.BeginInvoke(new Action(delegate { pinTimer.Stop(); pinTimer.Start(); }));
+                pinWatcher.Created += h; pinWatcher.Changed += h;
+                pinWatcher.EnableRaisingEvents = true;
+            }
+            catch (Exception ex) { Log.Error("Fila de fixar", ex); }
+            if (File.Exists(PinQueue.File_)) pinTimer.Start();
+        }
+
+        void ProcessPinQueue()
+        {
+            var names = new List<string>();
+            foreach (var p in PinQueue.Take())
+            {
+                string id = AppCatalog.IdForPath(p);
+                if (id == null) { Log.Info("Fixar: caminho não encontrado " + p); continue; }
+                if (!Cfg.User.Pinned.Any(x => string.Equals(x, id, StringComparison.OrdinalIgnoreCase))) Cfg.User.Pinned.Add(id);
+                Cfg.User.PinnedInitialized = true;
+                var a = AppCatalog.Find(id);
+                names.Add(a != null ? a.Name : Path.GetFileName(p));
+            }
+            if (names.Count == 0) return;
+            SaveNow();
+            menu.ReloadApps();
+            Notify("Fixado no VTZ Start", string.Join(", ", names.Take(5)) + (names.Count > 5 ? " e mais " + (names.Count - 5) : ""));
         }
 
         // ----------------------------------------------------------- autostart (HKCU only, no admin)

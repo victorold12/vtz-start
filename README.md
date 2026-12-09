@@ -29,7 +29,7 @@ Se o `build.bat` ou o gerador do `.msi` mostrarem erro, copie as linhas exibidas
 | Outras opções | Comando |
 |---|---|
 | Só compilar | `build.bat` |
-| Autoteste (30 verificações) | `scripts\autoteste.bat` |
+| Autoteste (32 verificações) | `scripts\autoteste.bat` |
 | Rodar sem instalar | `dist\VTZStart.exe` |
 | Instalar sem .msi (só para o seu usuário, sem admin) | `scripts\install.bat` |
 | Versão portátil | `scripts\criar-portatil.bat` |

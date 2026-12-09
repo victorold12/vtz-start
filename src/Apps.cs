@@ -39,9 +39,51 @@ namespace VTZStart
 
         public static List<AppEntry> Apps { get { lock (gate) return apps; } }
 
+        // Pinned files, shortcuts and folders that are not in the app list ("Fixar no VTZ Start" / drag and drop)
+        public const string FilePrefix = "file:";
+        static readonly Dictionary<string, AppEntry> fileEntries = new Dictionary<string, AppEntry>(StringComparer.OrdinalIgnoreCase);
+
+        public static bool IsFile(string id) { return id != null && id.StartsWith(FilePrefix, StringComparison.OrdinalIgnoreCase); }
+
+        /// <summary>The pin id for a path: the matching app when it is a known app/shortcut, otherwise a file pin.</summary>
+        public static string IdForPath(string path)
+        {
+            if (string.IsNullOrWhiteSpace(path)) return null;
+            string full;
+            try { full = System.IO.Path.GetFullPath(path.Trim().Trim('"')); } catch { return null; }
+            if (!File.Exists(full) && !Directory.Exists(full)) return null;
+            foreach (var a in Apps)
+                if (!string.IsNullOrEmpty(a.Path) && string.Equals(a.Path, full, StringComparison.OrdinalIgnoreCase)) return a.Id;
+            return FilePrefix + full;
+        }
+
+        static AppEntry FileEntry(string id)
+        {
+            lock (fileEntries)
+            {
+                AppEntry e;
+                if (fileEntries.TryGetValue(id, out e)) return e;
+                string path = id.Substring(FilePrefix.Length);
+                string ext = System.IO.Path.GetExtension(path).ToLowerInvariant();
+                string name;
+                if (Directory.Exists(path)) name = System.IO.Path.GetFileName(path.TrimEnd('\\')); 
+                else if (ext == ".lnk" || ext == ".exe" || ext == ".url" || ext == ".appref-ms" || ext == ".bat" || ext == ".cmd") name = System.IO.Path.GetFileNameWithoutExtension(path);
+                else name = System.IO.Path.GetFileName(path);
+                if (string.IsNullOrEmpty(name)) name = path;
+                if (ext == ".exe")
+                {
+                    try { var vi = FileVersionInfo.GetVersionInfo(path); if (!string.IsNullOrWhiteSpace(vi.FileDescription)) name = vi.FileDescription.Trim(); } catch { }
+                }
+                e = new AppEntry { Id = id, Name = name, Path = path, IsStore = false };
+                fileEntries[id] = e;
+                return e;
+            }
+        }
+
         public static AppEntry Find(string id)
         {
             if (id == null) return null;
+            if (IsFile(id)) return FileEntry(id);
             var list = Apps;
             for (int i = 0; i < list.Count; i++) if (string.Equals(list[i].Id, id, StringComparison.OrdinalIgnoreCase)) return list[i];
             return null;
@@ -300,6 +342,12 @@ namespace VTZStart
         public static bool LaunchApp(AppEntry e)
         {
             if (e == null) return false;
+            if (AppCatalog.IsFile(e.Id))
+            {
+                bool ok = Open(e.Path);
+                if (ok) { var hf = Launched; if (hf != null) hf(e.Id); }
+                return ok;
+            }
             try
             {
                 if (Elevation.IsElevated) { if (!Elevation.OpenAsUser("shell:AppsFolder\\" + e.Id)) throw new InvalidOperationException("explorer"); }
@@ -315,7 +363,43 @@ namespace VTZStart
             }
         }
 
-        public static bool CanRunAsAdmin(AppEntry e) { return e != null && !e.IsStore; }
+        public static bool CanRunAsAdmin(AppEntry e)
+        {
+            if (e == null || e.IsStore) return false;
+            if (!AppCatalog.IsFile(e.Id)) return true;
+            string ext = System.IO.Path.GetExtension(e.Path ?? "").ToLowerInvariant();
+            return ext == ".exe" || ext == ".lnk" || ext == ".bat" || ext == ".cmd" || ext == ".msc";
+        }
+
+        /// <summary>System tools for the logo menu (like Win+X). admin = UAC prompt.</summary>
+        public static void RunTool(string file, string args, bool admin)
+        {
+            try
+            {
+                string f = Environment.ExpandEnvironmentVariables(file);
+                if (admin)
+                {
+                    Process.Start(new ProcessStartInfo(f, args ?? "") { UseShellExecute = true, Verb = "runas", WorkingDirectory = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) });
+                    return;
+                }
+                if (string.IsNullOrEmpty(args)) { Open(f); return; }
+                Process.Start(new ProcessStartInfo(f, args) { UseShellExecute = true, WorkingDirectory = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) });
+            }
+            catch (Win32Exception) { } // UAC cancelled
+            catch (Exception ex) { Log.Error("Ferramenta: " + file, ex); }
+        }
+
+        public static void ToggleDesktop()
+        {
+            try
+            {
+                var t = Type.GetTypeFromProgID("Shell.Application");
+                var o = Activator.CreateInstance(t);
+                t.InvokeMember("ToggleDesktop", System.Reflection.BindingFlags.InvokeMethod, null, o, null);
+                System.Runtime.InteropServices.Marshal.ReleaseComObject(o);
+            }
+            catch (Exception ex) { Log.Error("Área de trabalho", ex); }
+        }
 
         public static void RunAsAdmin(AppEntry e)
         {

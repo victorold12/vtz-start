@@ -205,6 +205,21 @@ namespace VTZStart
                 Check("Pesquisa: sem correspondência = 0", () => Search.Score("Calculadora", "xyz") == 0);
                 Check("Contraste WCAG: branco sobre preto = 21:1", () => Math.Abs(Col.Contrast(Colors.White, Colors.Black) - 21) < 0.1);
 
+                Check("Fixar arquivo/atalho: vira item fixado com nome e pode abrir como admin", () =>
+                {
+                    string f = Path.Combine(tmp, "Meu Script.bat");
+                    File.WriteAllText(f, "@echo off");
+                    string id = AppCatalog.IdForPath(f);
+                    var a = AppCatalog.Find(id);
+                    return id != null && AppCatalog.IsFile(id) && a != null && a.Name == "Meu Script" && Launcher.CanRunAsAdmin(a)
+                        && AppCatalog.IdForPath(Path.Combine(tmp, "nao-existe.exe")) == null;
+                });
+                Check("Fila do \"Fixar no VTZ Start\": entrega cada caminho uma vez e se apaga", () =>
+                {
+                    PinQueue.Add(@"C:\a.lnk"); PinQueue.Add(@"C:\b.exe"); PinQueue.Add(@"C:\a.lnk");
+                    var got = PinQueue.Take();
+                    return got.Count == 2 && !File.Exists(PinQueue.File_) && PinQueue.Take().Count == 0;
+                });
                 Check("Menu é construído com cada tema padrão (sem exceções)", () =>
                 {
                     foreach (var n in BuiltInThemes.Names)
