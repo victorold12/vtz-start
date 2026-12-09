@@ -240,7 +240,7 @@ namespace VTZStart
             sb.AppendLine();
             foreach (var l in lines) sb.AppendLine(l);
             string report = Path.Combine(realLogs, "autoteste-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".txt");
-            try { File.WriteAllText(report, sb.ToString(), Encoding.UTF8); Process.Start(new ProcessStartInfo(report) { UseShellExecute = true }); } catch { }
+            try { File.WriteAllText(report, sb.ToString(), Encoding.UTF8); if (Environment.GetEnvironmentVariable("CI") != "true") Process.Start(new ProcessStartInfo(report) { UseShellExecute = true }); } catch { }
             Console.WriteLine(sb.ToString());
             return fail == 0 ? 0 : 1;
         }

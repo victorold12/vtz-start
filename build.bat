@@ -23,7 +23,7 @@ echo.
 
 REM Fecha uma copia em execucao a partir de dist (o exe fica bloqueado enquanto roda)
 if exist "dist\VTZStart.exe" "dist\VTZStart.exe" --exit >nul 2>&1
-timeout /t 1 /nobreak >nul
+ping -n 2 127.0.0.1 >nul
 
 if not exist dist mkdir dist
 

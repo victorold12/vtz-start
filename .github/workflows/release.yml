@@ -1,0 +1,68 @@
+# Compila em Windows real, roda o autoteste, gera o .msi e publica na pagina de Releases.
+# Publicar uma versao: crie a tag vX.Y.Z (ex.: v1.0.0). Para so testar: aba Actions -> "Run workflow".
+name: Build e Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    env:
+      CI: 'true'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Versao
+        id: ver
+        shell: pwsh
+        run: |
+          $v = if ('${{ github.ref_type }}' -eq 'tag') { '${{ github.ref_name }}'.TrimStart('v') } else { '1.0.0' }
+          "version=$v" >> $env:GITHUB_OUTPUT
+
+      - name: Compilar (csc do .NET Framework 4.8)
+        shell: cmd
+        run: build.bat nopause
+
+      - name: Autoteste (30 verificacoes)
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath dist\VTZStart.exe -ArgumentList '--selftest' -Wait -PassThru
+          Get-ChildItem "$env:APPDATA\VTZStart\logs\autoteste-*.txt" | Sort-Object LastWriteTime | Select-Object -Last 1 | Get-Content
+          if ($p.ExitCode -ne 0) { throw "Autoteste falhou (codigo $($p.ExitCode))" }
+
+      - name: Gerar .msi
+        shell: powershell
+        run: |
+          .\scripts\build-msi.ps1 -Version ${{ steps.ver.outputs.version }}
+          Copy-Item "dist\VTZStart-${{ steps.ver.outputs.version }}-x64.msi" "dist\VTZStart-Setup-x64.msi"
+
+      - name: Guardar arquivos do build
+        uses: actions/upload-artifact@v4
+        with:
+          name: VTZStart-${{ steps.ver.outputs.version }}
+          path: |
+            dist/VTZStart-Setup-x64.msi
+            dist/VTZStart.exe
+
+      - name: Publicar na pagina de download
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v2
+        with:
+          name: VTZ Start ${{ steps.ver.outputs.version }}
+          files: dist/VTZStart-Setup-x64.msi
+          body: |
+            ## Baixar
+            **[VTZStart-Setup-x64.msi](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/VTZStart-Setup-x64.msi)** — Windows 10 22H2 / 11, 64 bits
+
+            Duplo clique para instalar. O Windows pede confirmacao de administrador uma vez.
+            Se o SmartScreen avisar "Editor desconhecido": **Mais informacoes -> Executar assim mesmo** (o instalador nao e assinado digitalmente).
+
+            - A tecla Windows abre o VTZ Start; Ctrl+Esc abre o menu nativo.
+            - Emergencia: Ctrl+Alt+Shift+F12.
+            - Desinstalar: Configuracoes -> Aplicativos -> VTZ Start.
