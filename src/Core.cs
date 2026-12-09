@@ -343,10 +343,10 @@ namespace VTZStart
 
     public class GeneralCfg
     {
-        public bool WinKey = true, StartButton = true, AltHotkey = true, GamingPassthrough = true;
+        public bool WinKey = true, StartButton = true, AltHotkey = true, GamingPassthrough = false; // true: Win does nothing over full-screen games
         public bool CloseOnDeactivate = true, CursorMonitor = true, Autostart = false, Tray = true;
         public bool KeepIdentity = true, ConfirmPower = false;
-        public bool BlockNative = true, BlockCtrlEsc = true; // the native Start menu never opens from Win / Ctrl+Esc
+        public bool BlockNative = true, BlockCtrlEsc = false; // Win never opens the native menu; Ctrl+Esc stays native
         public bool Guard = true;                            // restart automatically after a crash
         public bool Elevated = false;                        // run elevated via a scheduled task (also blocks Win over admin windows)
         public string PerfMode = "balanced"; // performance, balanced, quality

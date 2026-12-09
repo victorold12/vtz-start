@@ -36,8 +36,9 @@ Se o `build.bat` ou o gerador do `.msi` mostrarem erro, copie as linhas exibidas
 
 ## 3. Tecla Windows e menu nativo
 
-- **A tecla Windows sozinha abre o VTZ Start e nunca abre o menu nativo.** O bloqueio vale com o VTZ Start pausado, em jogos de tela cheia (onde a tecla não faz nada, para não minimizar o jogo) e no modo seguro. **Ctrl+Esc** também é redirecionado.
-- O menu nativo **não é removido**: continua no Windows e abre pela bandeja → "Abrir menu nativo do Windows".
+- **A tecla Windows sozinha abre o VTZ Start, sempre, e nunca abre o menu nativo.** O clique no ícone da bandeja e no botão Iniciar também abre o VTZ Start.
+- O menu nativo **não é removido**. Ele só abre com **Ctrl+Esc**, pela bandeja ("Abrir menu nativo do Windows") ou quando o VTZ Start não está rodando.
+- Opcional (Studio → Desempenho → "Modo jogo"): em tela cheia, a tecla Windows não faz nada.
 - Win+E, Win+D, Win+R, Win+L, Win+Tab e as demais combinações continuam nativas.
 - **Guardião:** se o VTZ Start travar, ele é reaberto em cerca de 1 s.
 - **Re-hook a cada 20 s:** se o Windows ou outro programa derrubar o hook de teclado, ele volta sozinho.

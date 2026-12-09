@@ -13,8 +13,8 @@ namespace VTZStart
     internal sealed class InputHooks : IDisposable
     {
         // WinKey: Win opens VTZ Start. BlockNative: Win never opens the native menu (in every state: paused, games, safe mode).
-        public volatile bool WinKey = true, StartButton = true, AltHotkey = true, GamingPassthrough = true, Paused;
-        public volatile bool BlockNative = true, BlockCtrlEsc = true;
+        public volatile bool WinKey = true, StartButton = true, AltHotkey = true, GamingPassthrough = false, Paused;
+        public volatile bool BlockNative = true, BlockCtrlEsc = false;
         public Action OnToggle;        // raised on a pool thread; the receiver must marshal to the UI thread
         public Action OnEmergency;
 

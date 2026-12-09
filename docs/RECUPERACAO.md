@@ -1,8 +1,9 @@
 # Procedimento de recuperação
 
-O VTZ Start não modifica arquivos do Windows, não substitui o explorer.exe, não instala drivers e não injeta DLLs. Ele usa dois hooks de baixo nível (teclado e mouse), que **o próprio Windows remove quando o processo termina**. O menu nativo nunca é apagado: enquanto o VTZ Start roda, ele só deixa de abrir pela tecla Windows e por Ctrl+Esc.
+O VTZ Start não modifica arquivos do Windows, não substitui o explorer.exe, não instala drivers e não injeta DLLs. Ele usa dois hooks de baixo nível (teclado e mouse), que **o próprio Windows remove quando o processo termina**. O menu nativo nunca é apagado: enquanto o VTZ Start roda, ele só deixa de abrir pela tecla Windows. Ctrl+Esc continua abrindo o menu nativo.
 
 ## Abrir o menu nativo sem desligar o VTZ Start
+- **Ctrl+Esc**.
 - Bandeja → **Abrir menu nativo do Windows**.
 - VTZ Studio → Geral → "Abrir menu nativo agora".
 

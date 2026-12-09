@@ -14,8 +14,10 @@ Marque ✅/❌ e anote o que falhar. Itens com ⚠ são os de maior risco (não 
 
 ## Bloqueio do menu nativo
 - [ ] Win com o VTZ Start pausado (bandeja): nada abre ⚠
-- [ ] Win em jogo/tela cheia: nada abre e o jogo não minimiza ⚠
-- [ ] Ctrl+Esc abre o VTZ Start, não o nativo ⚠
+- [ ] Win em jogo/tela cheia: abre o VTZ Start (com "Modo jogo" ligado: nada abre) ⚠
+- [ ] Ctrl+Esc abre o menu NATIVO ⚠
+- [ ] Clique esquerdo no ícone da bandeja abre/fecha o VTZ Start ⚠
+- [ ] Fechar o VTZ Start (bandeja → Sair): a tecla Windows volta a abrir o nativo
 - [ ] Bandeja → "Abrir menu nativo do Windows" abre o nativo ⚠
 - [ ] Gerenciador de Tarefas em foco + Win: sem modo administrador abre o nativo (esperado); com modo administrador não abre ⚠
 - [ ] Modo administrador: apps abertos pelo menu NÃO ficam elevados (Gerenciador → Detalhes → coluna "Elevado") ⚠
@@ -60,7 +62,7 @@ Marque ✅/❌ e anote o que falhar. Itens com ⚠ são os de maior risco (não 
 
 ## Integração
 - [ ] MyDockFinder: o dock continua funcionando; o botão Iniciar do dock (se houver) ⚠
-- [ ] Jogo em tela cheia: a tecla Windows não abre o menu por cima (com "Não interceptar em tela cheia") ⚠
+- [ ] Jogo em tela cheia com "Modo jogo": a tecla Windows não abre nada ⚠
 - [ ] Suspender e voltar: a tecla Windows continua abrindo ⚠
 - [ ] Reiniciar o Explorer (Gerenciador → Windows Explorer → Reiniciar): menu e ícone da bandeja voltam ⚠
 - [ ] Dois monitores: abre no monitor do cursor; DPI 100 %/125 %/150 %

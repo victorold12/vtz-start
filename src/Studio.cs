@@ -757,8 +757,8 @@ namespace VTZStart
         {
             Section("Menu Iniciar nativo do Windows");
             Toggle("Nunca abrir o menu nativo com a tecla Windows", () => G.BlockNative, v => G.BlockNative = v);
-            Toggle("Bloquear também Ctrl+Esc", () => G.BlockCtrlEsc, v => G.BlockCtrlEsc = v);
-            AddNote("O menu nativo não é removido: ele continua no Windows e abre pela bandeja → \"Abrir menu nativo do Windows\". Com o bloqueio ligado, a tecla Windows sozinha nunca o abre: nem com o VTZ Start pausado, nem em jogos, nem em modo seguro. Win+E, Win+R, Win+D e as outras combinações continuam funcionando.");
+            Toggle("Ctrl+Esc também abre o VTZ Start (desligado: Ctrl+Esc abre o menu nativo)", () => G.BlockCtrlEsc, v => G.BlockCtrlEsc = v);
+            AddNote("O menu nativo não é removido: ele abre com Ctrl+Esc, pela bandeja → \"Abrir menu nativo do Windows\" ou quando o VTZ Start não está rodando. Com o bloqueio ligado, a tecla Windows sozinha nunca o abre, em nenhum estado do VTZ Start. Win+E, Win+R, Win+D e as outras combinações continuam funcionando.");
             Buttons("Abrir menu nativo agora", (Action)delegate { InputHooks.OpenNativeMenu(); });
             Section("Proteção contra falhas");
             Toggle("Reiniciar o VTZ Start automaticamente se ele travar", () => G.Guard, v => G.Guard = v);
@@ -1427,7 +1427,7 @@ namespace VTZStart
             Toggle("Ctrl+Alt+Espaço", () => G.AltHotkey, v => G.AltHotkey = v);
             AddNote("Esc fecha o menu. Setas navegam, Enter abre. Comece a digitar para pesquisar.");
             AddNote("Emergência (sempre ativo): Ctrl+Alt+Shift+F12 encerra o VTZ Start.");
-            Toggle("Ctrl+Esc também abre o VTZ Start (bloqueia o nativo)", () => G.BlockCtrlEsc, v => G.BlockCtrlEsc = v);
+            Toggle("Ctrl+Esc abre o VTZ Start em vez do menu nativo", () => G.BlockCtrlEsc, v => G.BlockCtrlEsc = v);
             Section("Atalhos do Windows preservados");
             AddNote("Win+E, Win+D, Win+R, Win+L, Win+Tab, Win+I, Win+V, Win+Shift+S e todas as outras combinações com a tecla Windows continuam funcionando normalmente: só o toque isolado da tecla Windows (e Ctrl+Esc, se bloqueado em Geral) é interceptado. O menu nativo abre pela bandeja.");
             Section("MyDockFinder e outras ferramentas");
@@ -1440,8 +1440,8 @@ namespace VTZStart
             Choice("Perfil de desempenho", new[] { "performance", "balanced", "quality" }, new[] { "Performance", "Equilibrado", "Qualidade" }, () => G.PerfMode, v => G.PerfMode = v);
             AddNote("Performance: sem GIFs animados, sem desfoque/Acrylic, sem sombras e sem animações. Equilibrado: efeitos leves, mídia pausada com o menu fechado. Qualidade: todos os efeitos (as otimizações de mídia invisível continuam ativas).");
             Section("Jogos");
-            Toggle("Não abrir o VTZ Start sobre jogos/tela cheia", () => G.GamingPassthrough, v => G.GamingPassthrough = v);
-            AddNote("Com um jogo ou app em tela cheia na frente, a tecla Windows não faz nada (nem o VTZ Start nem o menu nativo aparecem), então o jogo não é minimizado. O VTZ Start não injeta código em jogos e não interage com anti-cheat (Vanguard incluso): usa apenas hooks de teclado/mouse de baixo nível do próprio Windows, sem drivers.");
+            Toggle("Modo jogo: tecla Windows não faz nada em tela cheia", () => G.GamingPassthrough, v => G.GamingPassthrough = v);
+            AddNote("Desligado (padrão): a tecla Windows abre o VTZ Start sempre, inclusive sobre jogos (como o menu nativo faria, o jogo pode minimizar). Ligado: em tela cheia a tecla Windows não faz nada, e o menu nativo também não abre. O VTZ Start não injeta código em jogos e não interage com anti-cheat (Vanguard incluso): usa apenas hooks de teclado/mouse de baixo nível do próprio Windows, sem drivers.");
             Section("Mídia");
             Slider("Limite de resolução de GIF (px)", () => G.GifMaxSize, v => G.GifMaxSize = (int)v, 128, 1600, 16, "0");
             AddNote("GIFs são reduzidos a esse tamanho e têm um teto de memória por arquivo, para o menu continuar leve.");

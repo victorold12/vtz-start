@@ -7,7 +7,7 @@
 | Arquivo | Responsabilidade |
 |---|---|
 | `App.cs` | entrada, instância única, sinais entre processos, bandeja, modo seguro, inicialização automática (HKCU), controlador |
-| `Input.cs` | hooks de teclado/mouse numa thread própria, reinstalados a cada 20 s; Win sozinha e Ctrl+Esc (menu nativo bloqueado em todos os estados), botão Iniciar, Ctrl+Alt+Espaço, emergência; detecção de tela cheia; abertura intencional do menu nativo |
+| `Input.cs` | hooks de teclado/mouse numa thread própria, reinstalados a cada 20 s; Win sozinha (menu nativo bloqueado em todos os estados; Ctrl+Esc continua nativo, opcionalmente redirecionável), botão Iniciar, Ctrl+Alt+Espaço, emergência; detecção de tela cheia; abertura intencional do menu nativo |
 | `Elevation.cs` | modo administrador (tarefa agendada de logon com privilégios elevados, apps abertos como usuário via Explorer) e o guardião que reinicia o app após travamentos |
 | `MenuWindow.cs` | janela sem borda: posição (monitor do cursor, lado da barra), Acrylic/Blur, animações, métrica de abertura |
 | `MenuView.cs` | o menu inteiro (usado também como pré-visualização do Studio) |
