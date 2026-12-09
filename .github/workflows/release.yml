@@ -62,11 +62,39 @@ jobs:
           if (Test-Path "$menu\VTZ Start.lnk") { throw "Atalho ficou apos desinstalar" }
           Write-Host "Desinstalado OK"
 
+      - name: Gerar instalador .exe offline
+        shell: powershell
+        run: .\scripts\build-setup.ps1 -Version ${{ steps.ver.outputs.version }}
+
+      - name: Testar o .exe (instalar em silencio, conferir, desinstalar)
+        shell: powershell
+        run: |
+          $p = Start-Process dist\VTZStart-Setup.exe -ArgumentList '/S' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { Get-Content "$env:TEMP\VTZStart-Setup.log" -ErrorAction SilentlyContinue; throw "Instalacao (.exe) falhou (codigo $($p.ExitCode))" }
+          $dir = "$env:ProgramFiles\VTZ Start"
+          foreach ($f in 'VTZStart.exe', 'Desinstalar.exe', 'restaurar-menu-nativo.bat', 'assets\banner.png', 'LICENSES\Nexo-MIT.txt') { if (-not (Test-Path "$dir\$f")) { throw "Arquivo ausente: $f" } }
+          $menu = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs"
+          foreach ($l in 'VTZ Start.lnk', 'VTZ Studio.lnk') { if (-not (Test-Path "$menu\$l")) { throw "Atalho ausente: $l" } }
+          $run = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue).VTZStart
+          if (-not $run) { throw "Inicializacao com o Windows nao registrada" }
+          $un = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\VTZStart' -ErrorAction SilentlyContinue
+          if (-not $un) { throw "Nao aparece em Aplicativos (chave de desinstalacao ausente)" }
+          Write-Host "Instalado OK: $dir | autostart: $run"
+          $u = Start-Process "$dir\Desinstalar.exe" -ArgumentList '--uninstall /S' -Wait -PassThru
+          if ($u.ExitCode -ne 0) { throw "Desinstalacao (.exe) falhou (codigo $($u.ExitCode))" }
+          Start-Sleep -Seconds 8
+          if (Test-Path "$dir\VTZStart.exe") { throw "Arquivos ficaram apos desinstalar" }
+          if (Test-Path "$menu\VTZ Start.lnk") { throw "Atalho ficou apos desinstalar" }
+          if (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\VTZStart') { throw "Chave de desinstalacao ficou" }
+          if (Test-Path $dir) { Write-Host "Aviso: pasta vazia ainda presente (removida em segundo plano)" } else { Write-Host "Pasta removida" }
+          Write-Host "Desinstalado OK"
+
       - name: Guardar arquivos do build
         uses: actions/upload-artifact@v4
         with:
           name: VTZStart-${{ steps.ver.outputs.version }}
           path: |
+            dist/VTZStart-Setup.exe
             dist/VTZStart-Setup-x64.msi
             dist/VTZStart.exe
 
@@ -75,10 +103,13 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           name: VTZ Start ${{ steps.ver.outputs.version }}
-          files: dist/VTZStart-Setup-x64.msi
+          files: |
+            dist/VTZStart-Setup.exe
+            dist/VTZStart-Setup-x64.msi
           body: |
             ## Baixar
-            **[VTZStart-Setup-x64.msi](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/VTZStart-Setup-x64.msi)** — Windows 10 22H2 / 11, 64 bits
+            **[VTZStart-Setup.exe](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/VTZStart-Setup.exe)** — instalador offline (recomendado), Windows 10 22H2 / 11, 64 bits
+            [VTZStart-Setup-x64.msi](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/VTZStart-Setup-x64.msi) — alternativa .msi (use um ou outro)
 
             Duplo clique para instalar. O Windows pede confirmacao de administrador uma vez.
             Se o SmartScreen avisar "Editor desconhecido": **Mais informacoes -> Executar assim mesmo** (o instalador nao e assinado digitalmente).

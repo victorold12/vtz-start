@@ -14,7 +14,11 @@ if errorlevel 1 (
   pause & exit /b 1
 )
 echo.
-echo  Pronto: de dois cliques em dist\VTZStart-1.0.0-x64.msi para instalar.
+echo  Gerando tambem o instalador .exe offline...
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\build-setup.ps1" -Version 1.0.0
+if errorlevel 1 ( echo  [ERRO] Falha ao gerar o .exe. & pause & exit /b 1 )
+echo.
+echo  Pronto: dist\VTZStart-Setup.exe (instalador offline) e o .msi. De dois cliques em dist\VTZStart-1.0.0-x64.msi para instalar.
 echo  (O Windows pede confirmacao de administrador uma vez, pois instala em Arquivos de Programas.)
 echo.
 pause
