@@ -14,14 +14,14 @@ using WF = System.Windows.Forms;
 [assembly: AssemblyProduct("VTZ Start")]
 [assembly: AssemblyCompany("VTZ")]
 [assembly: AssemblyDescription("Menu Iniciar personalizável para Windows 10")]
-[assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.0.1.0")]
+[assembly: AssemblyFileVersion("1.0.1.0")]
 
 namespace VTZStart
 {
     internal static class App
     {
-        public const string Version = "1.0";
+        public const string Version = "1.0.1";
 
         [STAThread]
         static int Main(string[] args)
