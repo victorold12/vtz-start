@@ -181,6 +181,7 @@ namespace VTZStart
                         continue;
                     }
                     crashes.Add(DateTime.Now);
+                    CrashLog.Record();
                     crashes.RemoveAll(t => (DateTime.Now - t).TotalSeconds > 300);
                     Log.Error("VTZ Start encerrou inesperadamente (código " + code + "). Reiniciando.", null);
                     if (crashes.Count >= 8) { Log.Error("Falhas demais: o guardião desistiu. O menu nativo está ativo.", null); return 2; }

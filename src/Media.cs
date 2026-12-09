@@ -55,16 +55,50 @@ namespace VTZStart
             catch (Exception ex) { return ex.Message; }
         }
 
-        public static bool IsGif(string path)
+        public static bool IsGif(string path) { return Kind(path) == "gif"; }
+
+        /// <summary>Real format from the file signature (not the extension): gif, webp, png, jpg, bmp, ico or "".</summary>
+        public static string Kind(string path)
         {
             try
             {
-                if (string.IsNullOrEmpty(path) || !File.Exists(path)) return false;
-                var head = new byte[3];
-                using (var fs = File.OpenRead(path)) fs.Read(head, 0, 3);
-                return head[0] == 0x47 && head[1] == 0x49 && head[2] == 0x46;
+                if (string.IsNullOrEmpty(path) || !File.Exists(path)) return "";
+                var h = new byte[12];
+                using (var fs = File.OpenRead(path)) fs.Read(h, 0, 12);
+                if (h[0] == 0x47 && h[1] == 0x49 && h[2] == 0x46) return "gif";
+                if (h[0] == 0x52 && h[1] == 0x49 && h[2] == 0x46 && h[3] == 0x46 && h[8] == 0x57 && h[9] == 0x45 && h[10] == 0x42 && h[11] == 0x50) return "webp";
+                if (h[0] == 0x89 && h[1] == 0x50) return "png";
+                if (h[0] == 0xFF && h[1] == 0xD8) return "jpg";
+                if (h[0] == 0x42 && h[1] == 0x4D) return "bmp";
+                if (h[0] == 0x00 && h[1] == 0x00 && h[2] == 0x01) return "ico";
             }
-            catch { return false; }
+            catch { }
+            return "";
+        }
+
+        /// <summary>Frame count without decoding pixels (1 for still images, 0 if unreadable).</summary>
+        public static int FrameCount(string path)
+        {
+            try
+            {
+                using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                    return BitmapDecoder.Create(fs, BitmapCreateOptions.DelayCreation | BitmapCreateOptions.IgnoreColorProfile, BitmapCacheOption.None).Frames.Count;
+            }
+            catch { return 0; }
+        }
+
+        /// <summary>Human description shown in VTZ Studio right after a file is chosen.</summary>
+        public static string Describe(string path)
+        {
+            string kind = Kind(path);
+            int frames = FrameCount(path);
+            if (kind == "gif" && frames > 1) return "GIF animado · " + frames + " quadros";
+            if (kind == "gif") return "GIF de 1 quadro só (sem animação)";
+            if (kind == "webp" && frames > 1) return "WebP animado · " + frames + " quadros";
+            if (kind == "webp") return "WebP (o Windows só lê o 1º quadro: converta para .gif para animar)";
+            string ext = Path.GetExtension(path).ToLowerInvariant();
+            if (ext == ".gif" && kind != "gif") return "Atenção: não é um GIF de verdade (é " + kind.ToUpperInvariant() + "), por isso fica parado";
+            return "Imagem estática";
         }
 
         /// <summary>Copies a user-picked file into the data folder so themes keep working if the original is moved.</summary>
@@ -129,7 +163,8 @@ namespace VTZStart
                 var data = new GifData();
                 using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
                 {
-                    var dec = new GifBitmapDecoder(fs, BitmapCreateOptions.PreservePixelFormat | BitmapCreateOptions.IgnoreColorProfile, BitmapCacheOption.OnLoad);
+                    // generic decoder: real GIFs, and animated WebP where the Windows codec exposes its frames
+                    var dec = BitmapDecoder.Create(fs, BitmapCreateOptions.PreservePixelFormat | BitmapCreateOptions.IgnoreColorProfile, BitmapCacheOption.OnLoad);
                     int count = Math.Min(dec.Frames.Count, 400);
                     int W = dec.Frames[0].PixelWidth, H = dec.Frames[0].PixelHeight;
                     try
@@ -200,6 +235,7 @@ namespace VTZStart
                     }
                 }
                 if (data.Frames.Count == 0) return null;
+                Log.Info("GIF carregado: " + Path.GetFileName(path) + " · " + data.Frames.Count + " quadros · " + data.Frames[0].PixelWidth + "x" + data.Frames[0].PixelHeight);
                 lock (cache) cache[key] = new WeakReference(data);
                 return data;
             }
@@ -281,11 +317,17 @@ namespace VTZStart
             Stop();
             gif = null; speed = Math.Max(0.1, playSpeed); loop = repeat;
             if (string.IsNullOrEmpty(path)) { Source = null; return; }
-            if (animate && ImageLoader.IsGif(path))
+            string kind = ImageLoader.Kind(path);
+            if (kind == "gif" || kind == "webp")
             {
-                gif = ImageLoader.LoadGif(path, maxDim, adj);
-                if (gif != null && gif.Frames.Count > 1) { index = 0; Source = gif.Frames[0]; Sync(); return; }
-                gif = null;
+                if (!animate) Log.Info("Animação desligada (modo desempenho ou modo seguro): " + Path.GetFileName(path));
+                else
+                {
+                    gif = ImageLoader.LoadGif(path, maxDim, adj);
+                    if (gif != null && gif.Frames.Count > 1) { index = 0; Source = gif.Frames[0]; Sync(); return; }
+                    gif = null;
+                    Log.Info("Imagem sem animação (1 quadro): " + Path.GetFileName(path));
+                }
             }
             Source = ImageLoader.LoadStatic(path, maxDim, adj);
         }

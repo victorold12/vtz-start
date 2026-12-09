@@ -596,6 +596,20 @@ namespace VTZStart
             var name = Ui.Label(string.IsNullOrEmpty(cur) ? "Nenhum" : Path.GetFileName(cur), 12.5, Ui.B(TEXT2), FontWeights.Normal);
             name.ToolTip = cur;
             sp.Children.Add(name);
+            // tells right away whether the chosen file will really animate
+            var info = new TextBlock { FontSize = 12, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(128, 0, 0, 4) };
+            Action<string> describe = delegate(string path)
+            {
+                if (string.IsNullOrEmpty(path) || !File.Exists(path)) { info.Visibility = Visibility.Collapsed; return; }
+                string d = ImageLoader.Describe(path);
+                bool anim = d.Contains("animado");
+                bool warn = d.StartsWith("Atenção") || d.StartsWith("WebP (") || d.StartsWith("GIF de 1");
+                if (!anim && !warn) { info.Visibility = Visibility.Collapsed; return; }
+                info.Text = (anim ? "\u2714 " : "\u26A0 ") + d + (anim && (cfg.General.PerfMode == "performance" || app.Safe) ? " — mas a animação está desligada (" + (app.Safe ? "modo seguro: bandeja → Reiniciar em modo normal" : "Desempenho → Performance") + ")" : "");
+                info.Foreground = Ui.B(anim && !(cfg.General.PerfMode == "performance" || app.Safe) ? "#FF6EE7A0" : "#FFFFC46B");
+                info.Visibility = Visibility.Visible;
+            };
+            describe(cur);
             var pick = Btn("\uE8E5", "Escolher", delegate
             {
                 var dlg = new OpenFileDialog { Filter = filter ?? "Imagens e GIFs|*.png;*.jpg;*.jpeg;*.gif;*.webp;*.bmp", Title = label };
@@ -605,14 +619,16 @@ namespace VTZStart
                     string stored = ImageLoader.ImportToLibrary(dlg.FileName);
                     Before(); set(stored); Changed();
                     name.Text = Path.GetFileName(dlg.FileName);
+                    describe(Paths.Resolve(stored));
                 }
                 catch (Exception ex) { MessageBox.Show(this, "Arquivo recusado: " + ex.Message, "VTZ Studio"); }
             }, false);
             Grid.SetColumn(pick, 1); sp.Children.Add(pick);
-            var clear = Btn("\uE711", "", delegate { Before(); set(""); Changed(); name.Text = "Nenhum"; }, false);
+            var clear = Btn("\uE711", "", delegate { Before(); set(""); Changed(); name.Text = "Nenhum"; describe(null); }, false);
             clear.ToolTip = "Remover"; Grid.SetColumn(clear, 2); sp.Children.Add(clear);
             g.Children.Add(sp);
             Add(g, label);
+            Add(info, "#");
         }
 
         void FontRow(string label, Func<string> get, Action<string> set)
@@ -1513,6 +1529,8 @@ namespace VTZStart
             sb.AppendLine(".NET Framework CLR: " + Environment.Version);
             sb.AppendLine("Hooks: " + (app.HooksInstalled ? "ativos" : "inativos") + (app.Safe ? " — modo seguro" : "") + " · menu nativo " + (cfg.General.BlockNative ? "bloqueado na tecla Win" : "liberado"));
             sb.AppendLine("Executando como administrador: " + (Elevation.IsElevated ? "sim" : "não") + " · guardião: " + (Guard.Running ? "ativo" : "inativo"));
+            sb.AppendLine("Modo seguro: " + (app.Safe ? "SIM (GIFs e efeitos desligados) — bandeja → Reiniciar em modo normal" : "não") + " · travamentos recentes: " + CrashLog.Recent(10));
+            sb.AppendLine("Animação de GIFs: " + (cfg.General.PerfMode == "performance" || app.Safe ? "DESLIGADA" : "ligada") + " (desempenho: " + cfg.General.PerfMode + ")");
             sb.AppendLine("Tela cheia/jogo detectado agora: " + (Fullscreen.Now() ? "sim" : "não"));
             sb.AppendLine("Apps indexados: " + AppCatalog.Apps.Count + "   Ícones em memória: " + IconService.CachedCount);
             sb.AppendLine("Memória (working set): " + (proc.WorkingSet64 / 1048576.0).ToString("0.0") + " MB");

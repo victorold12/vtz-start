@@ -14,14 +14,14 @@ using WF = System.Windows.Forms;
 [assembly: AssemblyProduct("VTZ Start")]
 [assembly: AssemblyCompany("VTZ")]
 [assembly: AssemblyDescription("Menu Iniciar personalizável para Windows 10")]
-[assembly: AssemblyVersion("1.0.1.0")]
-[assembly: AssemblyFileVersion("1.0.1.0")]
+[assembly: AssemblyVersion("1.0.2.0")]
+[assembly: AssemblyFileVersion("1.0.2.0")]
 
 namespace VTZStart
 {
     internal static class App
     {
-        public const string Version = "1.0.1";
+        public const string Version = "1.0.2";
 
         [STAThread]
         static int Main(string[] args)
@@ -46,12 +46,11 @@ namespace VTZStart
                 }
                 if (args.Contains("--exit")) return 0;
 
-                // Crash-loop guard: two unclean exits in a row start the app in safe mode.
-                string flag = Path.Combine(Paths.Data, "running.flag");
-                int crashes = 0;
-                try { if (File.Exists(flag)) int.TryParse(File.ReadAllText(flag), out crashes); crashes = File.Exists(flag) ? crashes + 1 : 0; } catch { }
-                if (crashes >= 2) { safe = true; Log.Info("Modo seguro automático após " + crashes + " encerramentos inesperados"); }
-                try { File.WriteAllText(flag, crashes.ToString()); } catch { }
+                // Crash-loop guard: only REAL crashes count (unhandled errors, or a crash seen by the guard).
+                // Being closed by the installer, Task Manager or a Windows shutdown is not a crash.
+                try { File.Delete(Path.Combine(Paths.Data, "running.flag")); } catch { } // old 1.0.0 mechanism
+                int crashes = CrashLog.Recent(10);
+                if (crashes >= 2 && !args.Contains("--normal")) { safe = true; Log.Info("Modo seguro automático após " + crashes + " travamentos em 10 minutos"); }
 
                 var application = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
                 int errors = 0;
@@ -59,17 +58,41 @@ namespace VTZStart
                 {
                     Log.Error("Erro não tratado na interface", e.Exception);
                     e.Handled = ++errors < 50; // keep running; a flood of errors ends the process (hooks die with it)
+                    if (!e.Handled) CrashLog.Record();
                 };
-                AppDomain.CurrentDomain.UnhandledException += (s, e) => Log.Error("Erro fatal", e.ExceptionObject as Exception);
+                AppDomain.CurrentDomain.UnhandledException += (s, e) => { Log.Error("Erro fatal", e.ExceptionObject as Exception); CrashLog.Record(); };
                 Log.Info("VTZ Start " + Version + " iniciado. Windows " + Environment.OSVersion.Version + (safe ? " [modo seguro]" : "") + (Paths.Portable ? " [portátil]" : ""));
                 var c = new Controller(application, safe);
                 application.Startup += delegate { c.Start(studio); };
                 application.Run();
-                try { File.Delete(flag); } catch { }
                 Log.Info("Encerrado normalmente.");
             }
             return 0;
         }
+    }
+
+    /// <summary>Timestamps of real crashes (Data\crashes.txt). Cleared after a few stable minutes.</summary>
+    internal static class CrashLog
+    {
+        static string File_ { get { return Path.Combine(Paths.Data, "crashes.txt"); } }
+
+        public static void Record()
+        {
+            try { File.AppendAllText(File_, DateTime.Now.Ticks + "\r\n"); } catch { }
+        }
+
+        public static int Recent(double minutes)
+        {
+            try
+            {
+                if (!File.Exists(File_)) return 0;
+                long min = DateTime.Now.AddMinutes(-minutes).Ticks; long t;
+                return File.ReadAllLines(File_).Count(l => long.TryParse(l.Trim(), out t) && t >= min);
+            }
+            catch { return 0; }
+        }
+
+        public static void Clear() { try { File.Delete(File_); } catch { } }
     }
 
     internal class Controller
@@ -134,13 +157,21 @@ namespace VTZStart
             ApplyAutostart();
 
             if (ConfigStore.RecoveredFromCorruption) Notify("Configuração recuperada", "O arquivo de configuração estava danificado e foi restaurado a partir do backup.");
-            if (Safe) Notify("VTZ Start em modo seguro", "Tema simples, sem mídia do usuário. Abra o VTZ Studio pela bandeja para corrigir as configurações.");
+            if (Safe) Notify("VTZ Start em modo seguro", "Aberto em modo seguro após travamentos: GIFs e efeitos desligados. Bandeja → \"Reiniciar em modo normal\" para voltar.");
             else if (!Cfg.General.FirstRunDone)
             {
                 Cfg.General.FirstRunDone = true; SaveSoon();
                 Notify("VTZ Start ativo", "A tecla Windows agora abre o VTZ Start. O menu nativo continua disponível pela bandeja. Emergência: Ctrl+Alt+Shift+F12.");
             }
             if (openStudio) OpenStudio("Geral");
+
+            // Running fine for 3 minutes: forget older crashes so a single bad day never sticks in safe mode.
+            if (!Safe)
+            {
+                var stable = new DispatcherTimer { Interval = TimeSpan.FromMinutes(3) };
+                stable.Tick += delegate { stable.Stop(); CrashLog.Clear(); };
+                stable.Start();
+            }
 
             // One-time question: administrator mode closes the last gap (Win over elevated windows).
             if (!Safe && !Cfg.General.Elevated && !Cfg.General.ElevatedAsked)
@@ -299,7 +330,7 @@ namespace VTZStart
             m.Items.Add("Abrir menu nativo do Windows", null, delegate { InputHooks.OpenNativeMenu(); });
             pauseItem = new WF.ToolStripMenuItem("Pausar (a tecla Windows não abre nada)", null, delegate { SetPaused(!hooks.Paused); });
             m.Items.Add(pauseItem);
-            m.Items.Add(Safe ? "Reiniciar em modo normal" : "Reiniciar em modo seguro", null, delegate { Restart(Safe ? "" : "--safe"); });
+            m.Items.Add(Safe ? "Reiniciar em modo normal" : "Reiniciar em modo seguro", null, delegate { if (Safe) CrashLog.Clear(); Restart(Safe ? "--normal" : "--safe"); });
             m.Items.Add(new WF.ToolStripSeparator());
             m.Items.Add("Sair do VTZ Start", null, delegate { Exit(); });
             tray.ContextMenuStrip = m;
