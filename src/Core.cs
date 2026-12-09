@@ -244,6 +244,8 @@ namespace VTZStart
         public string ShadowColor = "#FF000000";
         public double GlowSize = 0;
         public string GlowColor = "#FF3B9EFF";
+        public string Anchor = "auto";   // auto (follows the real Windows taskbar), bottom, top
+        public double DockGap = 84;      // space kept above a dock (MyDockFinder etc.) when the Windows taskbar is hidden
     }
 
     public class LayoutCfg
@@ -466,6 +468,7 @@ namespace VTZStart
             f.BorderMode = Pick(f.BorderMode, "solid", "solid", "gradient", "rgb");
             f.BorderColor = Cs(f.BorderColor, df.BorderColor); f.BorderColor2 = Cs(f.BorderColor2, df.BorderColor2);
             f.ShadowSize = Cl(f.ShadowSize, 0, 80, 32); f.ShadowOpacity = Cl(f.ShadowOpacity, 0, 1, 0.5);
+            f.Anchor = Pick(f.Anchor, "auto", "auto", "bottom", "top"); f.DockGap = Cl(f.DockGap, 0, 400, 84);
             f.ShadowColor = Cs(f.ShadowColor, df.ShadowColor); f.GlowSize = Cl(f.GlowSize, 0, 80, 0); f.GlowColor = Cs(f.GlowColor, df.GlowColor);
 
             var l = t.Layout; var dl = new LayoutCfg();

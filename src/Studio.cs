@@ -992,6 +992,9 @@ namespace VTZStart
             Choice("Posição", new[] { "bottomleft", "bottomcenter", "bottomright", "center", "topleft" }, new[] { "Inferior esquerda", "Inferior central", "Inferior direita", "Centro", "Superior esquerda" }, () => F.Position, v => F.Position = v);
             Slider("Margem horizontal", () => F.OffsetX, v => F.OffsetX = v, -200, 800, 1, "0");
             Slider("Distância da barra", () => F.OffsetY, v => F.OffsetY = v, -200, 600, 1, "0");
+            Choice("Ancorar em", new[] { "auto", "bottom", "top" }, new[] { "Automático", "Embaixo", "Em cima" }, () => F.Anchor, v => F.Anchor = v);
+            Slider("Espaço para o dock", () => F.DockGap, v => F.DockGap = v, 0, 300, 1, "0");
+            AddNote("Automático segue a barra de tarefas do Windows. Com ela escondida (MyDockFinder e outros docks), o menu fica embaixo, acima do dock, deixando o espaço acima livre. Ajuste \"Espaço para o dock\" até o menu encostar no dock como você quer. Use o botão Testar menu para conferir.");
             Section("Cantos");
             Slider("Todos os cantos", () => F.RadiusTL, v => { F.RadiusTL = F.RadiusTR = F.RadiusBR = F.RadiusBL = v; }, 0, 120, 1, "0");
             Slider("Superior esquerdo", () => F.RadiusTL, v => F.RadiusTL = v, 0, 120, 1, "0");

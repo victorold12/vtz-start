@@ -219,7 +219,15 @@ namespace VTZStart
             }
             var wa = scr.WorkingArea; var b = scr.Bounds;
             double L = wa.Left / sx, Tp = wa.Top / sy, R = wa.Right / sx, Bt = wa.Bottom / sy;
-            taskbarTop = wa.Top > b.Top;
+            // Which edge is the menu anchored to? Docks and top bars (MyDockFinder, etc.) reserve screen space too,
+            // so the real Windows taskbar is checked instead of guessing from the work area.
+            string edge = TaskbarEdge(scr);
+            taskbarTop = f.Anchor == "top" || (f.Anchor == "auto" && edge == "top");
+            if (!taskbarTop && edge == "hidden")
+            {
+                // Taskbar hidden (dock tools hide it): keep clear of a dock at the bottom of the screen.
+                Bt = Math.Min(Bt, b.Bottom / sy - f.DockGap);
+            }
             double W = f.Width, H = f.Height, ox = f.OffsetX, oy = f.OffsetY, x, y;
             double bottomY = taskbarTop ? Tp + oy : Bt - H - oy;
             switch (f.Position)
@@ -237,6 +245,26 @@ namespace VTZStart
         }
 
         double regionScale = 1;
+
+        /// <summary>"bottom", "top", "left", "right" or "hidden" (hidden by a dock tool, auto-hide, or on another monitor).</summary>
+        static string TaskbarEdge(WF.Screen scr)
+        {
+            try
+            {
+                IntPtr tb = Native.FindWindow("Shell_TrayWnd", null);
+                if (tb == IntPtr.Zero || !Native.IsWindowVisible(tb)) return "hidden";
+                Native.RECT r;
+                if (!Native.GetWindowRect(tb, out r)) return "hidden";
+                var b = scr.Bounds;
+                // visible part of the taskbar on this monitor
+                int vl = Math.Max(r.Left, b.Left), vt = Math.Max(r.Top, b.Top), vr = Math.Min(r.Right, b.Right), vb = Math.Min(r.Bottom, b.Bottom);
+                int vw = vr - vl, vh = vb - vt;
+                if (vw <= 4 || vh <= 4) return "hidden"; // other monitor or auto-hidden (only a thin strip shows)
+                if (vw >= vh) return r.Top <= b.Top + 4 && vb < b.Bottom - 4 ? "top" : "bottom";
+                return r.Left <= b.Left + 4 ? "left" : "right";
+            }
+            catch { return "bottom"; }
+        }
 
         void ApplyMaterial()
         {
