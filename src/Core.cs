@@ -349,6 +349,7 @@ namespace VTZStart
         public bool CloseOnDeactivate = true, CursorMonitor = true, Autostart = false, Tray = true;
         public bool KeepIdentity = true, ConfirmPower = false;
         public bool BlockNative = true, BlockCtrlEsc = false; // Win never opens the native menu; Ctrl+Esc stays native
+        public bool HideTaskbar = false;                     // hide the Windows taskbar completely while VTZ Start runs
         public bool Guard = true;                            // restart automatically after a crash
         public bool Elevated = false;                        // run elevated via a scheduled task (also blocks Win over admin windows)
         public bool ElevatedAsked = false;                   // the one-time first-run question was already shown

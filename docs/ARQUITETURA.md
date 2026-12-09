@@ -6,6 +6,7 @@
 
 | Arquivo | Responsabilidade |
 |---|---|
+| `Taskbar.cs` | opção "Ocultar a barra de tarefas": auto-ocultar + janelas da barra escondidas, sempre restauradas ao sair |
 | `App.cs` | entrada, instância única, sinais entre processos, bandeja, modo seguro, inicialização automática (HKCU), controlador |
 | `Input.cs` | hooks de teclado/mouse numa thread própria, reinstalados a cada 20 s; Win sozinha (menu nativo bloqueado em todos os estados; Ctrl+Esc continua nativo, opcionalmente redirecionável), botão Iniciar, Ctrl+Alt+Espaço, emergência; detecção de tela cheia; abertura intencional do menu nativo |
 | `Elevation.cs` | modo administrador (tarefa agendada de logon com privilégios elevados, apps abertos como usuário via Explorer) e o guardião que reinicia o app após travamentos |

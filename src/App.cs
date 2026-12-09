@@ -14,14 +14,14 @@ using WF = System.Windows.Forms;
 [assembly: AssemblyProduct("VTZ Start")]
 [assembly: AssemblyCompany("VTZ")]
 [assembly: AssemblyDescription("Menu Iniciar personalizável para Windows 10")]
-[assembly: AssemblyVersion("1.0.3.0")]
-[assembly: AssemblyFileVersion("1.0.3.0")]
+[assembly: AssemblyVersion("1.0.4.0")]
+[assembly: AssemblyFileVersion("1.0.4.0")]
 
 namespace VTZStart
 {
     internal static class App
     {
-        public const string Version = "1.0.3";
+        public const string Version = "1.0.4";
 
         [STAThread]
         static int Main(string[] args)
@@ -29,6 +29,7 @@ namespace VTZStart
             Paths.Init();
             bool safe = args.Contains("--safe"), studio = args.Contains("--studio");
             if (args.Contains("--selftest")) return SelfTest.Run();
+            if (args.Contains("--restore-taskbar")) { TaskbarHider.Restore(); return 0; }
             if (args.Length >= 2 && args[0] == "--guard") { int gp; return int.TryParse(args[1], out gp) ? Guard.Run(gp) : 0; }
             bool silent = args.Contains("--autostart") || args.Contains("--restarted");
 
@@ -137,6 +138,7 @@ namespace VTZStart
             ApplyHookSettings();
             hooks.Start();
             if (Cfg.General.Guard) Guard.Launch();
+            TaskbarHider.Apply(Cfg.General.HideTaskbar);
 
             SystemEvents.PowerModeChanged += (s, e) =>
             {
@@ -146,6 +148,7 @@ namespace VTZStart
             SystemEvents.SessionEnding += delegate { ui.BeginInvoke(new Action(Exit)); };
             // Shutdown / restart / log off: write everything to disk right now (the process may be killed next).
             application.SessionEnding += delegate { FlushAll(); Guard.RequestStop(); };
+            application.Exit += delegate { try { if (TaskbarHider.Active) TaskbarHider.Restore(); } catch { } };
 
             // Installed by the .msi: the installer already created the autostart entry, so keep it on.
             if (!Cfg.General.FirstRunDone && Elevation.RunKeyExists()) Cfg.General.Autostart = true;
@@ -222,6 +225,7 @@ namespace VTZStart
             ApplyHookSettings();
             ApplyAutostart();
             if (Cfg.General.Guard) Guard.Launch(); else Guard.RequestStop();
+            TaskbarHider.Apply(Cfg.General.HideTaskbar);
             menu.Rebuild();
             SaveNow();
         }
@@ -439,6 +443,7 @@ namespace VTZStart
             if (Exiting) return;
             Exiting = true;
             FlushAll();
+            try { if (TaskbarHider.Active) TaskbarHider.Restore(); } catch { }
             try { if (hooks != null) hooks.Stop(); } catch { }
             try { if (tray != null) { tray.Visible = false; tray.Dispose(); } } catch { }
             try { if (studio != null) studio.Close(); } catch { }

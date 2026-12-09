@@ -793,6 +793,9 @@ namespace VTZStart
             Toggle("Ctrl+Esc também abre o VTZ Start (desligado: Ctrl+Esc abre o menu nativo)", () => G.BlockCtrlEsc, v => G.BlockCtrlEsc = v);
             AddNote("O menu nativo não é removido: ele abre com Ctrl+Esc, pela bandeja → \"Abrir menu nativo do Windows\" ou quando o VTZ Start não está rodando. Com o bloqueio ligado, a tecla Windows sozinha nunca o abre, em nenhum estado do VTZ Start. Win+E, Win+R, Win+D e as outras combinações continuam funcionando.");
             Buttons("Abrir menu nativo agora", (Action)delegate { InputHooks.OpenNativeMenu(); });
+            Section("Barra de tarefas do Windows");
+            Toggle("Ocultar a barra de tarefas (não aparece nem ao encostar o mouse embaixo)", () => G.HideTaskbar, v => G.HideTaskbar = v);
+            AddNote("A barra fica escondida enquanto o VTZ Start estiver aberto e as janelas maximizadas usam a tela inteira. Ela volta sozinha ao desligar esta opção, ao sair do VTZ Start ou com restaurar-menu-nativo.bat. Com ela oculta, o ícone da bandeja some junto: abra o VTZ Start pela tecla Windows ou Ctrl+Alt+Espaço. Se o MyDockFinder também estiver ocultando a barra, deixe só um dos dois fazendo isso.");
             Section("Proteção contra falhas");
             Toggle("Reiniciar o VTZ Start automaticamente se ele travar", () => G.Guard, v => G.Guard = v);
             AddNote("Um processo guardião, leve e sem interface, reabre o VTZ Start em cerca de 1 segundo se ele fechar por erro. Fechar pela bandeja ou pelo Gerenciador de Tarefas é respeitado.");
