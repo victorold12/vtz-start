@@ -1,10 +1,13 @@
 # Compila em Windows real, roda o autoteste, gera o .msi e publica na pagina de Releases.
-# Publicar uma versao: crie a tag vX.Y.Z (ex.: v1.0.0). Para so testar: aba Actions -> "Run workflow".
+# Cada push na main: compila, testa e gera o .msi (artefato). Publicar: Releases -> Draft a new release -> tag v1.0.0 -> Publish.
 name: Build e Release
 
 on:
   push:
+    branches: [main]
     tags: ['v*']
+  release:
+    types: [published]
   workflow_dispatch:
 
 permissions:
