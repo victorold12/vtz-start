@@ -31,7 +31,7 @@ jobs:
         shell: cmd
         run: build.bat nopause
 
-      - name: Autoteste (32 verificacoes)
+      - name: Autoteste (33 verificacoes)
         shell: pwsh
         run: |
           $p = Start-Process -FilePath dist\VTZStart.exe -ArgumentList '--selftest' -Wait -PassThru

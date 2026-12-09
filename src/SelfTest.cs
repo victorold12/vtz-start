@@ -230,6 +230,19 @@ namespace VTZStart
                     }
                     return true;
                 });
+                Check("Menu real (fora do Studio) é construído com cada tema, logo clicável e fixados de arquivo", () =>
+                {
+                    string f = Path.Combine(tmp, "Fixado.bat");
+                    File.WriteAllText(f, "@echo off");
+                    foreach (var n in BuiltInThemes.Names)
+                    {
+                        var c = Sanitizer.Fix(VtzConfig.Defaults()); c.Theme = BuiltInThemes.Get(n);
+                        c.User.Pinned = new List<string> { AppCatalog.IdForPath(f) }; c.User.PinnedInitialized = true;
+                        var v = new MenuView(new MenuContext { Cfg = c, Edit = false, SaveUser = delegate { }, Rebuild = delegate { }, Modal = a => a() });
+                        v.Measure(new System.Windows.Size(3000, 3000)); v.Arrange(new System.Windows.Rect(v.DesiredSize));
+                    }
+                    return true;
+                });
                 Check("Menu com configuração extrema (tamanhos mínimos/máximos) é construído", () =>
                 {
                     var c = Sanitizer.Fix(VtzConfig.Defaults());

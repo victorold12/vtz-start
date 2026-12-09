@@ -1351,9 +1351,10 @@ namespace VTZStart
                 if (!ctx.Edit)
                 {
                     // the logo works like right-clicking the Start button: system tools, terminals, power
-                    var markHit = new Border { Child = mark, Background = Brushes.Transparent, Cursor = Cursors.Hand, CornerRadius = new CornerRadius(6), Padding = new Thickness(4), Margin = new Thickness(-4, -4, 8, -4), ToolTip = "Ferramentas do sistema (clique ou botão direito)" };
+                    brand.Children.Remove(mark); // detach first: an element can only have one parent
                     mark.Margin = new Thickness(0);
-                    brand.Children.Remove(mark); brand.Children.Insert(0, markHit);
+                    var markHit = new Border { Child = mark, Background = Brushes.Transparent, Cursor = Cursors.Hand, CornerRadius = new CornerRadius(6), Padding = new Thickness(4), Margin = new Thickness(-4, -4, 8, -4), ToolTip = "Ferramentas do sistema (clique ou botão direito)" };
+                    brand.Children.Insert(0, markHit);
                     markHit.MouseEnter += delegate { markHit.Background = hover; };
                     markHit.MouseLeave += delegate { markHit.Background = Brushes.Transparent; };
                     MouseButtonEventHandler open = (s, e) => { e.Handled = true; markHit.Background = Brushes.Transparent; SystemMenu(markHit); };
