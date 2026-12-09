@@ -309,7 +309,9 @@ namespace VTZStart
     {
         public static string Create()
         {
-            string file = Path.Combine(Paths.Backups, "vtz-backup-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".zip");
+            // Milliseconds + counter: a restore creates a safety backup right away, often in the same second.
+            string stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss-fff"), file = Path.Combine(Paths.Backups, "vtz-backup-" + stamp + ".zip");
+            for (int n = 2; File.Exists(file); n++) file = Path.Combine(Paths.Backups, "vtz-backup-" + stamp + "-" + n + ".zip");
             using (var zip = ZipFile.Open(file, ZipArchiveMode.Create))
             {
                 if (File.Exists(Paths.Config)) zip.CreateEntryFromFile(Paths.Config, "config.json");
